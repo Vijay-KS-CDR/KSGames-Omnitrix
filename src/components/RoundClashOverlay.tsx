@@ -112,7 +112,7 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
     round.stat_chosen === 'transformTime'
       ? Math.max(12, Math.min(100, ((6 - val) / 5) * 100))
       : round.stat_chosen === 'rank'
-      ? Math.max(8, Math.min(100, ((54 - val) / 53) * 100))
+      ? Math.max(8, Math.min(100, ((61 - val) / 60) * 100))
       : Math.min(100, val);
 
   const bestValue = useMemo(() => {

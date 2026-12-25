@@ -272,7 +272,7 @@ export function App() {
                     }`}
                   >
                     <Dna className="w-3.5 h-3.5" />
-                    53 DNA Cards
+                    60 DNA Cards
                   </button>
                 </div>
               </div>

@@ -17,7 +17,7 @@ interface SeatVector {
 }
 
 const SHUFFLE_CARDS = Array.from({ length: 12 }, (_, i) => i);
-const DEAL_CARDS = Array.from({ length: 52 }, (_, i) => i);
+const DEAL_CARDS = Array.from({ length: 60 }, (_, i) => i);
 
 export const ShuffleAndDealOverlay: React.FC<ShuffleAndDealOverlayProps> = ({
   players,
@@ -98,11 +98,11 @@ export const ShuffleAndDealOverlay: React.FC<ShuffleAndDealOverlayProps> = ({
       await wait(780);
       if (cancelled) return;
 
-      // 6. Deal all 52 cards individually along curved paths
+      // 6. Deal all 60 cards individually along curved paths
       measureSeats();
       setPhase('deal');
 
-      for (let i = 1; i <= 52; i++) {
+      for (let i = 1; i <= 60; i++) {
         if (cancelled) return;
         setDealtStep(i);
         await wait(52);
@@ -126,7 +126,7 @@ export const ShuffleAndDealOverlay: React.FC<ShuffleAndDealOverlayProps> = ({
 
   const phaseLabel =
     phase === 'gather'
-      ? 'Gathering 52 DNA Cards...'
+      ? 'Gathering 60 DNA Cards...'
       : phase === 'split'
       ? 'Splitting Deck...'
       : phase === 'riffle1'
@@ -135,7 +135,7 @@ export const ShuffleAndDealOverlay: React.FC<ShuffleAndDealOverlayProps> = ({
       ? 'Interleaving Cards — Pass 2'
       : phase === 'cut'
       ? 'Final Deck Cut & Stack'
-      : `Dealing Cards (${dealtStep}/52)`;
+      : `Dealing Cards (${dealtStep}/60)`;
 
   return (
     <motion.div
@@ -282,14 +282,14 @@ export const ShuffleAndDealOverlay: React.FC<ShuffleAndDealOverlayProps> = ({
                 );
               })}
 
-            {/* Dealing: 52 Individual Cards Flying Along Curved Paths */}
+            {/* Dealing: 60 Individual Cards Flying Along Curved Paths */}
             {(phase === 'deal' || phase === 'done') && (
               <>
                 {/* Remaining Deck Stack */}
-                {dealtStep < 52 && (
+                {dealtStep < 60 && (
                   <div className="absolute inset-0 rounded-xl bg-[#222222] border-2 border-[#91FF16]/70 flex flex-col items-center justify-center shadow-lg">
                     <span className="font-mono text-sm font-black text-[#91FF16]">
-                      {52 - dealtStep}
+                      {60 - dealtStep}
                     </span>
                     <span className="text-[9px] font-mono text-[#AAAAAA] uppercase">
                       LEFT

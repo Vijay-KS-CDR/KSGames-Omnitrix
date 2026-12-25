@@ -186,8 +186,8 @@ export const JoinView: React.FC<JoinViewProps> = ({
           Combat Protocol
         </div>
         <ul className="space-y-1.5 list-disc pl-4 leading-relaxed">
-          <li>52 of 53 Alien DNA cards are fairly shuffled and dealt equally (13 cards per player).</li>
-          <li>You can inspect all 13 cards in your hand, but card order is locked and only your top card plays next.</li>
+          <li>60 Alien DNA cards are fairly shuffled and dealt equally (15 cards per player).</li>
+          <li>You can inspect all 15 cards in your hand, but card order is locked and only your top card plays next.</li>
           <li>On your turn, choose <strong className="text-white">Power</strong>, <strong className="text-white">Speed</strong>, or <strong className="text-white">Brain</strong>.</li>
           <li>The winner collects all played cards to the back of their deck.</li>
           <li>Turns rotate in <strong className="text-white">circular order</strong> around the dial regardless of who wins.</li>

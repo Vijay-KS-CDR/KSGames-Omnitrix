@@ -8,6 +8,7 @@ import { AnimatedCounter } from './AnimatedCounter';
 import { OmnitrixCore } from './OmnitrixCore';
 import { RoundClashOverlay, type ClashSnapshot } from './RoundClashOverlay';
 import { ShuffleAndDealOverlay } from './ShuffleAndDealOverlay';
+import { WinnerCelebration } from './WinnerCelebration';
 
 interface GameRoomViewProps {
   gameState: GameState;
@@ -165,7 +166,6 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
     gameState.status === 'playing' && gameState.currentTurnPlayerId === playerId;
   const activePlayer = players.find((p) => p.id === gameState.currentTurnPlayerId);
   const lastRound = gameState.rounds[0] ?? null;
-  const winnerPlayer = players.find((p) => p.id === gameState.winnerId);
 
   const formatTimer = (totalSecs: number) => {
     const mins = Math.floor(totalSecs / 60);
@@ -440,87 +440,16 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
 
       {/* MATCH COMPLETE SCREEN */}
       {gameState.status === 'finished' && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35 }}
-          className="omni-glow-active"
-        >
-          <div className="omni-chamfer p-[2px] bg-[#91FF16]">
-            <div className="omni-chamfer bg-[#1D201E] p-6 sm:p-8 text-center space-y-6">
-              <div className="flex flex-col items-center space-y-2.5">
-                <OmnitrixCore size="lg" active />
-                <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-[0.22em] text-[#91FF16] pt-1">
-                  <Crown className="w-4 h-4 text-[#E5C454]" /> Match Complete
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-black text-white uppercase">
-                  {winnerPlayer ? `${winnerPlayer.name} Controls the Omnitrix!` : 'Battle Finished'}
-                </h2>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-left">
-                {[...players]
-                  .sort((a, b) => b.cardCount - a.cardCount)
-                  .map((p, rankIdx) => (
-                    <div
-                      key={p.id}
-                      className={`omni-chamfer-sm p-[1.5px] ${
-                        p.id === gameState.winnerId ? 'bg-[#91FF16]' : 'bg-[#4A4E4C]'
-                      }`}
-                    >
-                      <div
-                        className={`omni-chamfer-sm p-3.5 ${
-                          p.id === gameState.winnerId ? 'bg-[#262C25]' : 'bg-[#171918]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-[10px] font-mono font-bold text-[#AAAAAA] mb-1">
-                          <span>RANK #{rankIdx + 1}</span>
-                          {p.id === gameState.winnerId && (
-                            <span className="text-[#91FF16]">CHAMPION</span>
-                          )}
-                        </div>
-                        <div className="text-sm font-black text-white truncate">
-                          {p.name} {p.id === playerId ? '(You)' : ''}
-                        </div>
-                        <div className="font-mono text-xl font-black text-[#91FF16] mt-1">
-                          <AnimatedCounter value={p.cardCount} durationMs={550} />{' '}
-                          <span className="text-xs text-[#AAAAAA] font-semibold">cards</span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-              </div>
-
-              <div className="flex flex-col items-center gap-3 pt-1">
-                {gameState.lobbyWaitEndsAt && (
-                  <p className="font-mono text-xs font-bold text-[#AAAAAA]">
-                    Returning to lobby in {lobbyWaitSecondsLeft}s...
-                  </p>
-                )}
-                <div className="flex items-center justify-center gap-3">
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.98 }}
-                    disabled={actionBusy}
-                    onClick={onPlayAgain}
-                    className="omni-chamfer-sm px-6 py-3 bg-[#91FF16] hover:bg-[#3BFF00] text-[#141615] text-sm font-black uppercase tracking-wider cursor-pointer transition shadow-[0_0_20px_rgba(145,255,22,0.35)]"
-                  >
-                    Play Again
-                  </motion.button>
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={onLeaveLobby}
-                    className="omni-chamfer-sm inline-flex items-center gap-1.5 px-5 py-3 bg-[#2E312F] border border-[#6E6E6E] hover:border-white text-white text-sm font-bold cursor-pointer transition"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    Leave Room
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </motion.div>
+        <WinnerCelebration
+          players={players}
+          winnerId={gameState.winnerId}
+          myPlayerId={playerId}
+          lobbyWaitSecondsLeft={lobbyWaitSecondsLeft}
+          hasLobbyTimer={Boolean(gameState.lobbyWaitEndsAt)}
+          actionBusy={actionBusy}
+          onPlayAgain={onPlayAgain}
+          onLeaveLobby={onLeaveLobby}
+        />
       )}
 
       {/* SHUFFLING & DEALING SEQUENCE */}

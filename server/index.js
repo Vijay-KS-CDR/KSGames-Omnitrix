@@ -116,7 +116,7 @@ function broadcastRoomsList() {
 function shuffle(array) {
   const copy = [...array];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = crypto.randomInt(0, i + 1);
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
@@ -212,7 +212,7 @@ function finalizeGame(room) {
 
 function cardStrengthScore(card) {
   const rankScore = ((CARDS.length + 1 - card.rank) / CARDS.length) * 100;
-  const transformScore = Math.max(0, (4.5 - card.transformTime) / 3.5) * 100;
+  const transformScore = Math.max(0, (5.5 - card.transformTime) / 4.5) * 100;
   return card.power + card.speed + card.brain + rankScore + transformScore;
 }
 
@@ -224,16 +224,17 @@ function dealFairHands(playerCount) {
   if (ranked.length > totalToDeal) {
     const midStart = Math.floor(ranked.length * 0.25);
     const midSpan = Math.max(1, Math.floor(ranked.length * 0.5));
-    const dropIdx = midStart + Math.floor(Math.random() * midSpan);
+    const dropIdx = midStart + crypto.randomInt(0, midSpan);
     ranked.splice(dropIdx, 1);
   }
 
+  const startOffset = crypto.randomInt(0, playerCount);
   const hands = Array.from({ length: playerCount }, () => []);
   for (let tier = 0; tier < cardsPerPlayer; tier++) {
     const tierSlice = shuffle(
       ranked.slice(tier * playerCount, (tier + 1) * playerCount).map((c) => c.id)
     );
-    const offset = tier % playerCount;
+    const offset = (startOffset + tier) % playerCount;
     for (let p = 0; p < playerCount; p++) {
       hands[(p + offset) % playerCount].push(tierSlice[p]);
     }
