@@ -701,6 +701,8 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                               <img
                                 src={encodeURI(alien.image)}
                                 alt={pc.card_name}
+                                loading="eager"
+                                decoding="async"
                                 className="w-full h-full object-contain"
                               />
                             )}

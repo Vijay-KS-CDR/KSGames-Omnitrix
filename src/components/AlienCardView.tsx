@@ -32,9 +32,15 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
     deckCount,
   }) => {
     const [imgFailed, setImgFailed] = useState(false);
+    const [retryCount, setRetryCount] = useState(0);
     const [chargingStat, setChargingStat] = useState<StatKey | null>(null);
     const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
     const chargeTimerRef = useRef<number | null>(null);
+
+    useEffect(() => {
+      setImgFailed(false);
+      setRetryCount(0);
+    }, [alien.id, alien.image]);
 
     useEffect(() => {
       return () => {
@@ -211,11 +217,22 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
 
               {!imgFailed ? (
                 <img
-                  src={encodeURI(alien.image)}
+                  key={`${alien.id}-${retryCount}`}
+                  src={
+                    retryCount > 0
+                      ? `${encodeURI(alien.image)}?retry=${retryCount}`
+                      : encodeURI(alien.image)
+                  }
                   alt={alien.name}
                   loading={lazyImage ? 'lazy' : 'eager'}
                   decoding="async"
-                  onError={() => setImgFailed(true)}
+                  onError={() => {
+                    if (retryCount < 2) {
+                      setRetryCount((c) => c + 1);
+                    } else {
+                      setImgFailed(true);
+                    }
+                  }}
                   className={`relative z-10 object-contain transition-transform duration-200 ease-out ${
                     compact ? 'w-full h-36 p-2' : 'w-full h-56 sm:h-64 p-3'
                   }`}

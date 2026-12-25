@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Swords, Dna } from 'lucide-react';
 import { socket } from './lib/socket';
+import { ALIEN_CARDS } from './data/aliens';
 import type { GameState, StatKey } from './types/game';
 import { CosmicBackdrop } from './components/CosmicBackdrop';
 import { OmnitrixCore } from './components/OmnitrixCore';
@@ -40,6 +41,18 @@ export function App() {
         setInitializing(false);
       }
     );
+  }, []);
+
+  useEffect(() => {
+    const preloaded: HTMLImageElement[] = ALIEN_CARDS.map((card) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = encodeURI(card.image);
+      return img;
+    });
+    return () => {
+      preloaded.length = 0;
+    };
   }, []);
 
   useEffect(() => {
