@@ -16,6 +16,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const MAX_PLAYERS = 4;
 const GAME_DURATION_MS = 15 * 60 * 1000;
 const TURN_DURATION_MS = 30 * 1000;
+const LOBBY_WAIT_DURATION_MS = 30 * 1000;
 
 const allowedOrigins = process.env.CLIENT_URL
   ? process.env.CLIENT_URL.split(',')
@@ -45,6 +46,7 @@ if (fs.existsSync(distDir)) {
 
 let gameTimer = null;
 let turnTimer = null;
+let lobbyWaitTimer = null;
 
 function createInitialState() {
   return {
@@ -57,6 +59,7 @@ function createInitialState() {
     roundNumber: 0,
     startedAt: null,
     endsAt: null,
+    lobbyWaitEndsAt: null,
     winnerId: null,
     rounds: [],
   };
@@ -81,6 +84,10 @@ function clearGameTimer() {
   if (turnTimer) {
     clearTimeout(turnTimer);
     turnTimer = null;
+  }
+  if (lobbyWaitTimer) {
+    clearTimeout(lobbyWaitTimer);
+    lobbyWaitTimer = null;
   }
 }
 
@@ -112,6 +119,27 @@ function scheduleTurnTimer() {
   }, TURN_DURATION_MS);
 }
 
+function transitionToLobby() {
+  clearGameTimer();
+  gameState.status = 'waiting';
+  gameState.currentTurnPlayerId = null;
+  gameState.turnEndsAt = null;
+  gameState.tiePot = [];
+  gameState.roundNumber = 0;
+  gameState.startedAt = null;
+  gameState.endsAt = null;
+  gameState.lobbyWaitEndsAt = null;
+  gameState.winnerId = null;
+  gameState.rounds = [];
+  gameState.players.forEach((player, idx) => {
+    player.seatOrder = idx;
+    player.hand = [];
+    player.powerCard = null;
+    player.powerCardUsed = false;
+    player.powerCardArmed = false;
+  });
+}
+
 function finalizeGame() {
   if (gameState.status !== 'playing') return;
   clearGameTimer();
@@ -125,6 +153,17 @@ function finalizeGame() {
   gameState.winnerId = sorted[0]?.id ?? null;
   gameState.currentTurnPlayerId = null;
   gameState.turnEndsAt = null;
+  gameState.lobbyWaitEndsAt = new Date(Date.now() + LOBBY_WAIT_DURATION_MS).toISOString();
+
+  lobbyWaitTimer = setTimeout(() => {
+    if (gameState.status !== 'finished') return;
+    if (gameState.players.length === MAX_PLAYERS) {
+      startGame();
+    } else {
+      transitionToLobby();
+    }
+    broadcastState();
+  }, LOBBY_WAIT_DURATION_MS);
 }
 
 function startGame() {
@@ -147,6 +186,7 @@ function startGame() {
   gameState.roundNumber = 0;
   gameState.startedAt = new Date(now).toISOString();
   gameState.endsAt = new Date(now + GAME_DURATION_MS).toISOString();
+  gameState.lobbyWaitEndsAt = null;
   gameState.winnerId = null;
   gameState.rounds = [];
 
@@ -180,6 +220,7 @@ function buildStateForPlayer(player) {
     roundNumber: gameState.roundNumber,
     startedAt: gameState.startedAt,
     endsAt: gameState.endsAt,
+    lobbyWaitEndsAt: gameState.lobbyWaitEndsAt,
     winnerId: gameState.winnerId,
     rounds: gameState.rounds.slice(0, 5),
     players: buildPublicPlayers(),
@@ -422,21 +463,31 @@ io.on('connection', (socket) => {
       callback?.({ ok: false });
       return;
     }
-    if (gameState.status === 'playing') {
-      callback?.({ ok: false, error: 'Cannot leave during an active game.' });
-      return;
-    }
+
+    const wasPlaying = gameState.status === 'playing';
+    const wasCurrentTurn = gameState.currentTurnPlayerId === playerId;
 
     gameState.players = gameState.players
       .filter((p) => p.id !== playerId)
       .map((p, idx) => ({ ...p, seatOrder: idx }));
 
-    if (gameState.status === 'finished' && gameState.players.length < MAX_PLAYERS) {
-      gameState.status = 'waiting';
-      gameState.winnerId = null;
-      gameState.rounds = [];
-      gameState.tiePot = [];
-      gameState.roundNumber = 0;
+    if (gameState.players.length === 0) {
+      clearGameTimer();
+      gameState = createInitialState();
+      callback?.({ ok: true });
+      return;
+    }
+
+    if (wasPlaying) {
+      const playersWithCards = gameState.players.filter((p) => p.hand.length > 0);
+      if (gameState.players.length < 2 || playersWithCards.length <= 1) {
+        finalizeGame();
+      } else if (wasCurrentTurn) {
+        gameState.currentTurnPlayerId = playersWithCards[0]?.id ?? null;
+        scheduleTurnTimer();
+      }
+    } else if (gameState.status === 'finished' && gameState.players.length < MAX_PLAYERS) {
+      transitionToLobby();
     }
 
     callback?.({ ok: true });
@@ -484,11 +535,7 @@ io.on('connection', (socket) => {
     if (gameState.players.length === MAX_PLAYERS) {
       startGame();
     } else {
-      gameState.status = 'waiting';
-      gameState.winnerId = null;
-      gameState.rounds = [];
-      gameState.tiePot = [];
-      gameState.roundNumber = 0;
+      transitionToLobby();
     }
 
     callback?.({ ok: true });

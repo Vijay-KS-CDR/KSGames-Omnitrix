@@ -52,6 +52,7 @@ export interface GameState {
   roundNumber: number;
   startedAt: string | null;
   endsAt: string | null;
+  lobbyWaitEndsAt: string | null;
   winnerId: string | null;
   rounds: RoundRecord[];
   players: PublicPlayer[];

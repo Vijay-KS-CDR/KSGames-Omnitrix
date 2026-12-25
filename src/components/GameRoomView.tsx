@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Crown, Zap, Gauge, Brain, Timer, Award, ChevronsLeft, ChevronsRight, Layers } from 'lucide-react';
+import { Crown, Zap, Gauge, Brain, Timer, Award, ChevronsLeft, ChevronsRight, Layers, LogOut } from 'lucide-react';
 import { ALIEN_MAP } from '../data/aliens';
 import type { GameState, StatKey } from '../types/game';
 import { AlienCardView } from './AlienCardView';
@@ -51,6 +51,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
 }) => {
   const [secondsLeft, setSecondsLeft] = useState<number>(900);
   const [turnSecondsLeft, setTurnSecondsLeft] = useState<number>(30);
+  const [lobbyWaitSecondsLeft, setLobbyWaitSecondsLeft] = useState<number>(30);
   const [introDoneForStart, setIntroDoneForStart] = useState<string | null>(null);
   const [showCardsMenu, setShowCardsMenu] = useState(false);
   const [clashQueue, setClashQueue] = useState<ClashSnapshot[]>([]);
@@ -127,6 +128,19 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
     const timer = setInterval(updateTurnTimer, 250);
     return () => clearInterval(timer);
   }, [gameState.status, gameState.turnEndsAt]);
+
+  useEffect(() => {
+    if (gameState.status !== 'finished' || !gameState.lobbyWaitEndsAt) return;
+
+    const updateLobbyTimer = () => {
+      const diffMs = new Date(gameState.lobbyWaitEndsAt!).getTime() - Date.now();
+      setLobbyWaitSecondsLeft(Math.max(0, Math.ceil(diffMs / 1000)));
+    };
+
+    updateLobbyTimer();
+    const timer = setInterval(updateLobbyTimer, 250);
+    return () => clearInterval(timer);
+  }, [gameState.status, gameState.lobbyWaitEndsAt]);
 
   const me = gameState.me;
   const players = gameState.players;
@@ -208,14 +222,24 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
               <button
                 type="button"
                 onClick={onLeaveLobby}
-                className="omni-chamfer-sm px-3.5 py-1.5 bg-[#2E312F] border border-[#6E6E6E] hover:border-[#91FF16] text-xs font-bold text-white cursor-pointer transition"
+                className="omni-chamfer-sm inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#2E312F] border border-[#6E6E6E] hover:border-[#91FF16] text-xs font-bold text-white cursor-pointer transition"
               >
-                Disconnect
+                <LogOut className="w-3.5 h-3.5" />
+                Leave Room
               </button>
             )}
 
             {gameState.status === 'playing' && (
               <div className="flex items-center gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={onLeaveLobby}
+                  className="omni-chamfer-sm inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#2A1D1F] border border-rose-500/60 hover:bg-rose-500/20 hover:border-rose-400 text-xs font-bold text-rose-200 cursor-pointer transition disabled:opacity-50"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Leave Room
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowCardsMenu((prev) => !prev)}
@@ -416,24 +440,34 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                   ))}
               </div>
 
-              <div className="flex items-center justify-center gap-3 pt-1">
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.98 }}
-                  disabled={actionBusy}
-                  onClick={onPlayAgain}
-                  className="omni-chamfer-sm px-6 py-3 bg-[#91FF16] hover:bg-[#3BFF00] text-[#141615] text-sm font-black uppercase tracking-wider cursor-pointer transition shadow-[0_0_20px_rgba(145,255,22,0.35)]"
-                >
-                  Play Again
-                </motion.button>
-                <button
-                  type="button"
-                  disabled={actionBusy}
-                  onClick={onLeaveLobby}
-                  className="omni-chamfer-sm px-5 py-3 bg-[#2E312F] border border-[#6E6E6E] hover:border-white text-white text-sm font-bold cursor-pointer transition"
-                >
-                  Leave
-                </button>
+              <div className="flex flex-col items-center gap-3 pt-1">
+                {gameState.lobbyWaitEndsAt && (
+                  <p className="font-mono text-xs font-bold text-[#AAAAAA]">
+                    {players.length >= gameState.maxPlayers
+                      ? `Next match starting in ${lobbyWaitSecondsLeft}s...`
+                      : `Returning to lobby in ${lobbyWaitSecondsLeft}s (waiting for ${gameState.maxPlayers} players)...`}
+                  </p>
+                )}
+                <div className="flex items-center justify-center gap-3">
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.98 }}
+                    disabled={actionBusy}
+                    onClick={onPlayAgain}
+                    className="omni-chamfer-sm px-6 py-3 bg-[#91FF16] hover:bg-[#3BFF00] text-[#141615] text-sm font-black uppercase tracking-wider cursor-pointer transition shadow-[0_0_20px_rgba(145,255,22,0.35)]"
+                  >
+                    Play Again
+                  </motion.button>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={onLeaveLobby}
+                    className="omni-chamfer-sm inline-flex items-center gap-1.5 px-5 py-3 bg-[#2E312F] border border-[#6E6E6E] hover:border-white text-white text-sm font-bold cursor-pointer transition"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Leave Room
+                  </button>
+                </div>
               </div>
             </div>
           </div>
