@@ -1,0 +1,156 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    touch-action: manipulation;
+    background-color: #141615;
+    color: #F2F4F3;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+}
+
+/* ==========================================================================
+   OMNITRIX MECHANICAL CHAMFERED PANELS & HOLOGRAPHIC EFFECTS
+   ========================================================================== */
+
+.omni-chamfer {
+  clip-path: polygon(
+    12px 0,
+    calc(100% - 12px) 0,
+    100% 12px,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    12px 100%,
+    0 calc(100% - 12px),
+    0 12px
+  );
+}
+
+.omni-chamfer-sm {
+  clip-path: polygon(
+    8px 0,
+    calc(100% - 8px) 0,
+    100% 8px,
+    100% calc(100% - 8px),
+    calc(100% - 8px) 100%,
+    8px 100%,
+    0 calc(100% - 8px),
+    0 8px
+  );
+}
+
+.omni-glow-active {
+  filter: drop-shadow(0 0 10px rgba(145, 255, 22, 0.45));
+}
+
+.omni-glow-subtle {
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.65));
+}
+
+@keyframes omnitrixSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes omnitrixReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes corePulse {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(145, 255, 22, 0.35), inset 0 0 10px rgba(59, 255, 0, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 26px rgba(59, 255, 0, 0.65), inset 0 0 16px rgba(145, 255, 22, 0.35);
+  }
+}
+
+@keyframes scanSweep {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.4;
+  }
+  80% {
+    opacity: 0.4;
+  }
+  100% {
+    transform: translateY(240%);
+    opacity: 0;
+  }
+}
+
+@keyframes chevronFlow {
+  0%, 100% {
+    opacity: 0.4;
+    transform: translateX(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(3px);
+  }
+}
+
+@keyframes headerSweep {
+  0% {
+    transform: translateX(-60%);
+  }
+  100% {
+    transform: translateX(160%);
+  }
+}
+
+.animate-omnitrix-spin {
+  animation: omnitrixSpin 14s linear infinite;
+}
+
+.animate-omnitrix-reverse {
+  animation: omnitrixReverse 18s linear infinite;
+}
+
+.animate-core-pulse {
+  animation: corePulse 2.4s ease-in-out infinite;
+}
+
+.animate-scan-sweep {
+  animation: scanSweep 4s ease-in-out infinite;
+}
+
+.animate-chevron-flow {
+  animation: chevronFlow 1.6s ease-in-out infinite;
+}
+
+.animate-header-sweep {
+  animation: headerSweep 6s linear infinite;
+}
+
+.omnitrix-grid {
+  background-image:
+    linear-gradient(to right, rgba(145, 255, 22, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(145, 255, 22, 0.04) 1px, transparent 1px);
+  background-size: 42px 42px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-omnitrix-spin,
+  .animate-omnitrix-reverse,
+  .animate-core-pulse,
+  .animate-scan-sweep,
+  .animate-chevron-flow,
+  .animate-header-sweep {
+    animation: none !important;
+  }
+}
