@@ -117,7 +117,7 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
         key: 'rank',
         label: 'RANK',
         value: alien.rank,
-        barPercent: Math.max(8, Math.min(100, ((41 - alien.rank) / 40) * 100)),
+        barPercent: Math.max(8, Math.min(100, ((54 - alien.rank) / 53) * 100)),
         displayText: `#${alien.rank}`,
         lowerWins: true,
         icon: <Award className="w-3.5 h-3.5 text-[#91FF16]" />,

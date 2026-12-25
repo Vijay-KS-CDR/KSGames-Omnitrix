@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Crown, Zap, Gauge, Brain, Timer, Award, ChevronsLeft, ChevronsRight, Layers, LogOut } from 'lucide-react';
+import { Crown, Zap, Gauge, Brain, Timer, Award, ChevronsLeft, ChevronsRight, Layers, LogOut, Copy, Check } from 'lucide-react';
 import { ALIEN_MAP } from '../data/aliens';
 import type { GameState, StatKey } from '../types/game';
 import { AlienCardView } from './AlienCardView';
@@ -18,6 +18,7 @@ interface GameRoomViewProps {
   onPickStat: (stat: StatKey) => void;
   onLeaveLobby: () => void;
   onPlayAgain: () => void;
+  onStartGame: () => void;
 }
 
 const SEAT_AVATAR_RING = [
@@ -48,10 +49,12 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
   onPickStat,
   onLeaveLobby,
   onPlayAgain,
+  onStartGame,
 }) => {
   const [secondsLeft, setSecondsLeft] = useState<number>(900);
   const [turnSecondsLeft, setTurnSecondsLeft] = useState<number>(30);
   const [lobbyWaitSecondsLeft, setLobbyWaitSecondsLeft] = useState<number>(30);
+  const [copiedRoom, setCopiedRoom] = useState(false);
   const [introDoneForStart, setIntroDoneForStart] = useState<string | null>(null);
   const [showCardsMenu, setShowCardsMenu] = useState(false);
   const [clashQueue, setClashQueue] = useState<ClashSnapshot[]>([]);
@@ -142,6 +145,14 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
     return () => clearInterval(timer);
   }, [gameState.status, gameState.lobbyWaitEndsAt]);
 
+  const handleCopyRoomId = useCallback(() => {
+    if (!gameState.roomId) return;
+    navigator.clipboard?.writeText(gameState.roomId).then(() => {
+      setCopiedRoom(true);
+      window.setTimeout(() => setCopiedRoom(false), 1800);
+    }).catch(() => {});
+  }, [gameState.roomId]);
+
   const me = gameState.me;
   const players = gameState.players;
   const hand = me?.hand ?? [];
@@ -216,6 +227,20 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                   DIAL-0{me.seatOrder + 1}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={handleCopyRoomId}
+                title="Copy Room ID"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#151816] border border-[#4A4E4C] hover:border-[#91FF16] font-mono text-[11px] font-bold text-white cursor-pointer transition"
+              >
+                <span className="text-[#AAAAAA]">ROOM:</span>
+                <span className="text-[#91FF16]">{gameState.roomId}</span>
+                {copiedRoom ? (
+                  <Check className="w-3 h-3 text-[#91FF16]" />
+                ) : (
+                  <Copy className="w-3 h-3 text-[#AAAAAA]" />
+                )}
+              </button>
             </div>
 
             {gameState.status === 'waiting' && (
@@ -382,6 +407,32 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                   })}
                 </div>
               </div>
+
+              <div className="pt-2 border-t border-[#373737] flex flex-col items-center gap-2">
+                {me?.seatOrder === 0 ? (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.98 }}
+                    disabled={actionBusy || players.length < gameState.maxPlayers}
+                    onClick={onStartGame}
+                    className={`omni-chamfer-sm px-7 py-3 text-sm font-black uppercase tracking-wider transition ${
+                      players.length >= gameState.maxPlayers
+                        ? 'bg-[#91FF16] hover:bg-[#3BFF00] text-[#141615] cursor-pointer shadow-[0_0_22px_rgba(145,255,22,0.45)]'
+                        : 'bg-[#262927] text-[#6E6E6E] border border-[#3E4240] cursor-not-allowed'
+                    }`}
+                  >
+                    {players.length >= gameState.maxPlayers
+                      ? 'Start Battle'
+                      : `Waiting for ${gameState.maxPlayers} Players (${players.length}/${gameState.maxPlayers})`}
+                  </motion.button>
+                ) : (
+                  <p className="font-mono text-xs font-bold text-[#AAAAAA] text-center">
+                    {players.length >= gameState.maxPlayers
+                      ? `All ${gameState.maxPlayers} Wielders Locked — Waiting for ${players[0]?.name ?? 'Host'} to start...`
+                      : `Waiting for ${gameState.maxPlayers} Wielders (${players.length}/${gameState.maxPlayers})...`}
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         </motion.div>
@@ -443,9 +494,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
               <div className="flex flex-col items-center gap-3 pt-1">
                 {gameState.lobbyWaitEndsAt && (
                   <p className="font-mono text-xs font-bold text-[#AAAAAA]">
-                    {players.length >= gameState.maxPlayers
-                      ? `Next match starting in ${lobbyWaitSecondsLeft}s...`
-                      : `Returning to lobby in ${lobbyWaitSecondsLeft}s (waiting for ${gameState.maxPlayers} players)...`}
+                    Returning to lobby in {lobbyWaitSecondsLeft}s...
                   </p>
                 )}
                 <div className="flex items-center justify-center gap-3">

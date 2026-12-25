@@ -13,6 +13,7 @@ const __dirname = path.dirname(__filename);
 const distDir = path.resolve(__dirname, '../dist');
 
 const PORT = Number(process.env.PORT) || 3000;
+const MAX_ROOMS = 3;
 const MAX_PLAYERS = 4;
 const GAME_DURATION_MS = 15 * 60 * 1000;
 const TURN_DURATION_MS = 30 * 1000;
@@ -34,7 +35,7 @@ const io = new Server(httpServer, {
 });
 
 app.get('/health', (_req, res) => {
-  res.status(200).json({ ok: true });
+  res.status(200).json({ ok: true, activeRooms: rooms.size, maxRooms: MAX_ROOMS });
 });
 
 if (fs.existsSync(distDir)) {
@@ -44,12 +45,23 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-let gameTimer = null;
-let turnTimer = null;
-let lobbyWaitTimer = null;
+const rooms = new Map();
 
-function createInitialState() {
+function generateRoomId() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    if (!rooms.has(code)) return code;
+  }
+  return crypto.randomBytes(3).toString('hex').toUpperCase();
+}
+
+function createRoomState(roomId) {
   return {
+    roomId,
     status: 'waiting', // 'waiting' | 'playing' | 'finished'
     maxPlayers: MAX_PLAYERS,
     players: [],
@@ -62,10 +74,44 @@ function createInitialState() {
     lobbyWaitEndsAt: null,
     winnerId: null,
     rounds: [],
+    gameTimer: null,
+    turnTimer: null,
+    lobbyWaitTimer: null,
   };
 }
 
-let gameState = createInitialState();
+function findRoomByPlayerId(playerId) {
+  if (!playerId) return null;
+  for (const room of rooms.values()) {
+    if (room.players.some((p) => p.id === playerId)) {
+      return room;
+    }
+  }
+  return null;
+}
+
+function findRoomBySocketId(socketId) {
+  if (!socketId) return null;
+  for (const room of rooms.values()) {
+    const player = room.players.find((p) => p.socketId === socketId);
+    if (player) return { room, player };
+  }
+  return null;
+}
+
+function buildRoomsList() {
+  return Array.from(rooms.values()).map((room) => ({
+    roomId: room.roomId,
+    status: room.status,
+    playerCount: room.players.length,
+    maxPlayers: room.maxPlayers,
+    hostName: room.players[0]?.name ?? 'Host',
+  }));
+}
+
+function broadcastRoomsList() {
+  io.emit('rooms_list', buildRoomsList());
+}
 
 function shuffle(array) {
   const copy = [...array];
@@ -76,62 +122,63 @@ function shuffle(array) {
   return copy;
 }
 
-function clearGameTimer() {
-  if (gameTimer) {
-    clearTimeout(gameTimer);
-    gameTimer = null;
+function clearRoomTimers(room) {
+  if (room.gameTimer) {
+    clearTimeout(room.gameTimer);
+    room.gameTimer = null;
   }
-  if (turnTimer) {
-    clearTimeout(turnTimer);
-    turnTimer = null;
+  if (room.turnTimer) {
+    clearTimeout(room.turnTimer);
+    room.turnTimer = null;
   }
-  if (lobbyWaitTimer) {
-    clearTimeout(lobbyWaitTimer);
-    lobbyWaitTimer = null;
+  if (room.lobbyWaitTimer) {
+    clearTimeout(room.lobbyWaitTimer);
+    room.lobbyWaitTimer = null;
   }
 }
 
-function scheduleTurnTimer() {
-  if (turnTimer) {
-    clearTimeout(turnTimer);
-    turnTimer = null;
+function scheduleTurnTimer(room) {
+  if (room.turnTimer) {
+    clearTimeout(room.turnTimer);
+    room.turnTimer = null;
   }
-  if (gameState.status !== 'playing' || !gameState.currentTurnPlayerId) {
-    gameState.turnEndsAt = null;
+  if (room.status !== 'playing' || !room.currentTurnPlayerId) {
+    room.turnEndsAt = null;
     return;
   }
 
-  gameState.turnEndsAt = new Date(Date.now() + TURN_DURATION_MS).toISOString();
-  const expectedPlayerId = gameState.currentTurnPlayerId;
-  const expectedRound = gameState.roundNumber;
+  room.turnEndsAt = new Date(Date.now() + TURN_DURATION_MS).toISOString();
+  const expectedPlayerId = room.currentTurnPlayerId;
+  const expectedRound = room.roundNumber;
 
-  turnTimer = setTimeout(() => {
+  room.turnTimer = setTimeout(() => {
     if (
-      gameState.status !== 'playing' ||
-      gameState.currentTurnPlayerId !== expectedPlayerId ||
-      gameState.roundNumber !== expectedRound
+      !rooms.has(room.roomId) ||
+      room.status !== 'playing' ||
+      room.currentTurnPlayerId !== expectedPlayerId ||
+      room.roundNumber !== expectedRound
     ) {
       return;
     }
     const stats = ['power', 'speed', 'brain', 'transformTime', 'rank'];
     const randomStat = stats[Math.floor(Math.random() * stats.length)];
-    executeRound(expectedPlayerId, randomStat);
+    executeRound(room, expectedPlayerId, randomStat);
   }, TURN_DURATION_MS);
 }
 
-function transitionToLobby() {
-  clearGameTimer();
-  gameState.status = 'waiting';
-  gameState.currentTurnPlayerId = null;
-  gameState.turnEndsAt = null;
-  gameState.tiePot = [];
-  gameState.roundNumber = 0;
-  gameState.startedAt = null;
-  gameState.endsAt = null;
-  gameState.lobbyWaitEndsAt = null;
-  gameState.winnerId = null;
-  gameState.rounds = [];
-  gameState.players.forEach((player, idx) => {
+function transitionToLobby(room) {
+  clearRoomTimers(room);
+  room.status = 'waiting';
+  room.currentTurnPlayerId = null;
+  room.turnEndsAt = null;
+  room.tiePot = [];
+  room.roundNumber = 0;
+  room.startedAt = null;
+  room.endsAt = null;
+  room.lobbyWaitEndsAt = null;
+  room.winnerId = null;
+  room.rounds = [];
+  room.players.forEach((player, idx) => {
     player.seatOrder = idx;
     player.hand = [];
     player.powerCard = null;
@@ -140,66 +187,96 @@ function transitionToLobby() {
   });
 }
 
-function finalizeGame() {
-  if (gameState.status !== 'playing') return;
-  clearGameTimer();
+function finalizeGame(room) {
+  if (room.status !== 'playing') return;
+  clearRoomTimers(room);
 
-  const sorted = [...gameState.players].sort((a, b) => {
+  const sorted = [...room.players].sort((a, b) => {
     if (b.hand.length !== a.hand.length) return b.hand.length - a.hand.length;
     return a.seatOrder - b.seatOrder;
   });
 
-  gameState.status = 'finished';
-  gameState.winnerId = sorted[0]?.id ?? null;
-  gameState.currentTurnPlayerId = null;
-  gameState.turnEndsAt = null;
-  gameState.lobbyWaitEndsAt = new Date(Date.now() + LOBBY_WAIT_DURATION_MS).toISOString();
+  room.status = 'finished';
+  room.winnerId = sorted[0]?.id ?? null;
+  room.currentTurnPlayerId = null;
+  room.turnEndsAt = null;
+  room.lobbyWaitEndsAt = new Date(Date.now() + LOBBY_WAIT_DURATION_MS).toISOString();
 
-  lobbyWaitTimer = setTimeout(() => {
-    if (gameState.status !== 'finished') return;
-    if (gameState.players.length === MAX_PLAYERS) {
-      startGame();
-    } else {
-      transitionToLobby();
-    }
-    broadcastState();
+  room.lobbyWaitTimer = setTimeout(() => {
+    if (!rooms.has(room.roomId) || room.status !== 'finished') return;
+    transitionToLobby(room);
+    broadcastRoomState(room);
+    broadcastRoomsList();
   }, LOBBY_WAIT_DURATION_MS);
 }
 
-function startGame() {
-  clearGameTimer();
-  const shuffledIds = shuffle(CARDS.map((c) => c.id));
-  const cardsPerPlayer = shuffledIds.length / MAX_PLAYERS; // 10 each
+function cardStrengthScore(card) {
+  const rankScore = ((CARDS.length + 1 - card.rank) / CARDS.length) * 100;
+  const transformScore = Math.max(0, (4.5 - card.transformTime) / 3.5) * 100;
+  return card.power + card.speed + card.brain + rankScore + transformScore;
+}
 
-  gameState.players.forEach((player, idx) => {
+function dealFairHands(playerCount) {
+  const cardsPerPlayer = Math.floor(CARDS.length / playerCount);
+  const totalToDeal = cardsPerPlayer * playerCount;
+
+  const ranked = [...CARDS].sort((a, b) => cardStrengthScore(b) - cardStrengthScore(a));
+  if (ranked.length > totalToDeal) {
+    const midStart = Math.floor(ranked.length * 0.25);
+    const midSpan = Math.max(1, Math.floor(ranked.length * 0.5));
+    const dropIdx = midStart + Math.floor(Math.random() * midSpan);
+    ranked.splice(dropIdx, 1);
+  }
+
+  const hands = Array.from({ length: playerCount }, () => []);
+  for (let tier = 0; tier < cardsPerPlayer; tier++) {
+    const tierSlice = shuffle(
+      ranked.slice(tier * playerCount, (tier + 1) * playerCount).map((c) => c.id)
+    );
+    const offset = tier % playerCount;
+    for (let p = 0; p < playerCount; p++) {
+      hands[(p + offset) % playerCount].push(tierSlice[p]);
+    }
+  }
+
+  return hands.map((hand) => shuffle(hand));
+}
+
+function startGame(room) {
+  clearRoomTimers(room);
+  const hands = dealFairHands(MAX_PLAYERS);
+
+  room.players.forEach((player, idx) => {
     player.seatOrder = idx;
-    player.hand = shuffledIds.slice(idx * cardsPerPlayer, (idx + 1) * cardsPerPlayer);
+    player.hand = hands[idx] ?? [];
     player.powerCard = null;
     player.powerCardUsed = false;
     player.powerCardArmed = false;
   });
 
   const now = Date.now();
-  gameState.status = 'playing';
-  gameState.currentTurnPlayerId = gameState.players[0]?.id ?? null;
-  gameState.tiePot = [];
-  gameState.roundNumber = 0;
-  gameState.startedAt = new Date(now).toISOString();
-  gameState.endsAt = new Date(now + GAME_DURATION_MS).toISOString();
-  gameState.lobbyWaitEndsAt = null;
-  gameState.winnerId = null;
-  gameState.rounds = [];
+  room.status = 'playing';
+  room.currentTurnPlayerId = room.players[0]?.id ?? null;
+  room.tiePot = [];
+  room.roundNumber = 0;
+  room.startedAt = new Date(now).toISOString();
+  room.endsAt = new Date(now + GAME_DURATION_MS).toISOString();
+  room.lobbyWaitEndsAt = null;
+  room.winnerId = null;
+  room.rounds = [];
 
-  gameTimer = setTimeout(() => {
-    finalizeGame();
-    broadcastState();
+  room.gameTimer = setTimeout(() => {
+    if (!rooms.has(room.roomId)) return;
+    finalizeGame(room);
+    broadcastRoomState(room);
+    broadcastRoomsList();
   }, GAME_DURATION_MS);
 
-  scheduleTurnTimer();
+  scheduleTurnTimer(room);
 }
 
-function buildPublicPlayers() {
-  return gameState.players.map((p) => ({
+function buildPublicPlayers(room) {
+  return room.players.map((p) => ({
     id: p.id,
     name: p.name,
     seatOrder: p.seatOrder,
@@ -210,20 +287,21 @@ function buildPublicPlayers() {
   }));
 }
 
-function buildStateForPlayer(player) {
+function buildStateForPlayer(room, player) {
   return {
-    status: gameState.status,
-    maxPlayers: gameState.maxPlayers,
-    currentTurnPlayerId: gameState.currentTurnPlayerId,
-    turnEndsAt: gameState.turnEndsAt,
-    tiePotCount: gameState.tiePot.length,
-    roundNumber: gameState.roundNumber,
-    startedAt: gameState.startedAt,
-    endsAt: gameState.endsAt,
-    lobbyWaitEndsAt: gameState.lobbyWaitEndsAt,
-    winnerId: gameState.winnerId,
-    rounds: gameState.rounds.slice(0, 5),
-    players: buildPublicPlayers(),
+    roomId: room.roomId,
+    status: room.status,
+    maxPlayers: room.maxPlayers,
+    currentTurnPlayerId: room.currentTurnPlayerId,
+    turnEndsAt: room.turnEndsAt,
+    tiePotCount: room.tiePot.length,
+    roundNumber: room.roundNumber,
+    startedAt: room.startedAt,
+    endsAt: room.endsAt,
+    lobbyWaitEndsAt: room.lobbyWaitEndsAt,
+    winnerId: room.winnerId,
+    rounds: room.rounds.slice(0, 5),
+    players: buildPublicPlayers(room),
     me: player
       ? {
           id: player.id,
@@ -239,34 +317,35 @@ function buildStateForPlayer(player) {
   };
 }
 
-function broadcastState() {
-  for (const player of gameState.players) {
+function broadcastRoomState(room) {
+  for (const player of room.players) {
     if (player.socketId) {
-      io.to(player.socketId).emit('game_state', buildStateForPlayer(player));
+      io.to(player.socketId).emit('game_state', buildStateForPlayer(room, player));
     }
   }
 }
 
-function executeRound(playerId, stat) {
+function executeRound(room, playerId, stat) {
   if (!['power', 'speed', 'brain', 'transformTime', 'rank'].includes(stat)) {
     return { ok: false, error: 'Invalid stat.' };
   }
 
-  if (gameState.status !== 'playing') {
+  if (room.status !== 'playing') {
     return { ok: false, error: 'Game is not active.' };
   }
 
-  if (gameState.endsAt && Date.now() >= new Date(gameState.endsAt).getTime()) {
-    finalizeGame();
-    broadcastState();
+  if (room.endsAt && Date.now() >= new Date(room.endsAt).getTime()) {
+    finalizeGame(room);
+    broadcastRoomState(room);
+    broadcastRoomsList();
     return { ok: true, finished: true };
   }
 
-  if (gameState.currentTurnPlayerId !== playerId) {
+  if (room.currentTurnPlayerId !== playerId) {
     return { ok: false, error: 'Not your turn.' };
   }
 
-  const activePlayers = gameState.players.filter((p) => p.hand.length > 0);
+  const activePlayers = room.players.filter((p) => p.hand.length > 0);
   const switchActive = activePlayers.some(
     (p) => p.powerCard === 'switch' && p.powerCardArmed && !p.powerCardUsed
   );
@@ -276,7 +355,10 @@ function executeRound(playerId, stat) {
     const card = CARD_MAP.get(cardId);
     const usingPower = Boolean(p.powerCardArmed && !p.powerCardUsed);
     const baseValue = card[stat];
-    const effectiveValue = usingPower && p.powerCard === 'double' ? baseValue * 2 : baseValue;
+    const effectiveValue =
+      usingPower && p.powerCard === 'double'
+        ? Math.min(100, Math.round(baseValue * 1.35))
+        : baseValue;
 
     if (usingPower) {
       p.powerCardUsed = true;
@@ -302,14 +384,14 @@ function executeRound(playerId, stat) {
   const winners = plays.filter((x) => x.effectiveValue === bestValue);
   const wasTie = winners.length > 1;
   const winnerId = wasTie ? null : winners[0].player.id;
-  const roundNum = gameState.roundNumber + 1;
+  const roundNum = room.roundNumber + 1;
   const roundCards = [];
 
   if (wasTie) {
     for (const play of plays) {
       play.player.hand.push(play.cardId);
     }
-    gameState.tiePot = [];
+    room.tiePot = [];
   } else {
     const winner = winners[0].player;
     for (const play of plays) {
@@ -320,31 +402,27 @@ function executeRound(playerId, stat) {
       }
     }
 
-    const wonCards = [...gameState.tiePot, ...roundCards];
+    const wonCards = [...room.tiePot, ...roundCards];
     winner.hand.push(...wonCards);
-    gameState.tiePot = [];
-
-    // Record pot size as total cards won in this round
+    room.tiePot = [];
     plays._potSize = wonCards.length;
   }
 
-  // Advance turn in a circular manner (seat 0 -> 1 -> 2 -> 3 -> 0) regardless of who won
-  const currentIdx = gameState.players.findIndex((p) => p.id === playerId);
+  const currentIdx = room.players.findIndex((p) => p.id === playerId);
   let nextTurnPlayerId = null;
-  for (let offset = 1; offset <= gameState.players.length; offset++) {
-    const candidate =
-      gameState.players[(currentIdx + offset) % gameState.players.length];
+  for (let offset = 1; offset <= room.players.length; offset++) {
+    const candidate = room.players[(currentIdx + offset) % room.players.length];
     if (candidate && candidate.hand.length > 0) {
       nextTurnPlayerId = candidate.id;
       break;
     }
   }
-  gameState.currentTurnPlayerId = nextTurnPlayerId;
+  room.currentTurnPlayerId = nextTurnPlayerId;
 
-  const potSize = wasTie ? gameState.tiePot.length : (plays._potSize ?? roundCards.length);
+  const potSize = wasTie ? room.tiePot.length : (plays._potSize ?? roundCards.length);
 
-  gameState.roundNumber = roundNum;
-  gameState.rounds.unshift({
+  room.roundNumber = roundNum;
+  room.rounds.unshift({
     round_number: roundNum,
     picker_user_id: playerId,
     stat_chosen: stat,
@@ -363,64 +441,46 @@ function executeRound(playerId, stat) {
     })),
   });
 
-  if (gameState.rounds.length > 10) {
-    gameState.rounds = gameState.rounds.slice(0, 10);
+  if (room.rounds.length > 10) {
+    room.rounds = room.rounds.slice(0, 10);
   }
 
-  const remainingPlayers = gameState.players.filter((p) => p.hand.length > 0);
+  const remainingPlayers = room.players.filter((p) => p.hand.length > 0);
   if (remainingPlayers.length <= 1) {
-    finalizeGame();
+    finalizeGame(room);
+    broadcastRoomsList();
   } else {
-    scheduleTurnTimer();
+    scheduleTurnTimer(room);
   }
 
-  broadcastState();
+  broadcastRoomState(room);
   return { ok: true };
 }
 
 io.on('connection', (socket) => {
-  socket.on('join_game', (payload, callback) => {
+  socket.emit('rooms_list', buildRoomsList());
+
+  socket.on('create_room', (payload, callback) => {
     const rawName = typeof payload?.name === 'string' ? payload.name.trim() : '';
-    const existingId = typeof payload?.playerId === 'string' ? payload.playerId : null;
-
-    if (existingId) {
-      const existing = gameState.players.find((p) => p.id === existingId);
-      if (existing) {
-        existing.socketId = socket.id;
-        existing.connected = true;
-        callback?.({ ok: true, playerId: existing.id, name: existing.name });
-        broadcastState();
-        return;
-      }
-    }
-
     if (!rawName || rawName.length > 20) {
       callback?.({ ok: false, error: 'Please enter a name (1-20 characters).' });
       return;
     }
 
-    if (gameState.status !== 'waiting') {
-      callback?.({ ok: false, error: 'Game already in progress. Please wait for it to finish.' });
+    if (rooms.size >= MAX_ROOMS) {
+      callback?.({
+        ok: false,
+        error: `All ${MAX_ROOMS} battle rooms are active. Join an existing room or wait for one to finish.`,
+      });
       return;
     }
 
-    if (gameState.players.length >= MAX_PLAYERS) {
-      callback?.({ ok: false, error: 'Room is full (4 players max).' });
-      return;
-    }
-
-    const duplicate = gameState.players.some(
-      (p) => p.name.toLowerCase() === rawName.toLowerCase()
-    );
-    if (duplicate) {
-      callback?.({ ok: false, error: 'That name is already taken. Choose another name.' });
-      return;
-    }
-
+    const roomId = generateRoomId();
+    const room = createRoomState(roomId);
     const player = {
       id: crypto.randomUUID(),
       name: rawName,
-      seatOrder: gameState.players.length,
+      seatOrder: 0,
       socketId: socket.id,
       connected: true,
       hand: [],
@@ -429,14 +489,76 @@ io.on('connection', (socket) => {
       powerCardArmed: false,
     };
 
-    gameState.players.push(player);
+    room.players.push(player);
+    rooms.set(roomId, room);
 
-    if (gameState.players.length === MAX_PLAYERS) {
-      startGame();
+    callback?.({ ok: true, playerId: player.id, roomId, name: player.name });
+    broadcastRoomState(room);
+    broadcastRoomsList();
+  });
+
+  socket.on('join_game', (payload, callback) => {
+    const rawName = typeof payload?.name === 'string' ? payload.name.trim() : '';
+    const rawRoomId =
+      typeof payload?.roomId === 'string' ? payload.roomId.trim().toUpperCase() : '';
+
+    if (!rawName || rawName.length > 20) {
+      callback?.({ ok: false, error: 'Please enter a name (1-20 characters).' });
+      return;
     }
 
-    callback?.({ ok: true, playerId: player.id, name: player.name });
-    broadcastState();
+    if (!rawRoomId) {
+      callback?.({ ok: false, error: 'Please enter a Room ID or create a new room.' });
+      return;
+    }
+
+    const room = rooms.get(rawRoomId);
+    if (!room) {
+      callback?.({ ok: false, error: `Room "${rawRoomId}" not found.` });
+      return;
+    }
+
+    if (room.status !== 'waiting') {
+      callback?.({
+        ok: false,
+        error: `Room ${rawRoomId} already has a game in progress.`,
+      });
+      return;
+    }
+
+    if (room.players.length >= MAX_PLAYERS) {
+      callback?.({ ok: false, error: `Room ${rawRoomId} is full (4 players max).` });
+      return;
+    }
+
+    const duplicate = room.players.some(
+      (p) => p.name.toLowerCase() === rawName.toLowerCase()
+    );
+    if (duplicate) {
+      callback?.({
+        ok: false,
+        error: 'That name is already taken in this room. Choose another name.',
+      });
+      return;
+    }
+
+    const player = {
+      id: crypto.randomUUID(),
+      name: rawName,
+      seatOrder: room.players.length,
+      socketId: socket.id,
+      connected: true,
+      hand: [],
+      powerCard: null,
+      powerCardUsed: false,
+      powerCardArmed: false,
+    };
+
+    room.players.push(player);
+
+    callback?.({ ok: true, playerId: player.id, roomId: room.roomId, name: player.name });
+    broadcastRoomState(room);
+    broadcastRoomsList();
   });
 
   socket.on('rejoin_game', (payload, callback) => {
@@ -445,7 +567,12 @@ io.on('connection', (socket) => {
       callback?.({ ok: false });
       return;
     }
-    const existing = gameState.players.find((p) => p.id === playerId);
+    const room = findRoomByPlayerId(playerId);
+    if (!room) {
+      callback?.({ ok: false });
+      return;
+    }
+    const existing = room.players.find((p) => p.id === playerId);
     if (!existing) {
       callback?.({ ok: false });
       return;
@@ -453,55 +580,94 @@ io.on('connection', (socket) => {
 
     existing.socketId = socket.id;
     existing.connected = true;
-    callback?.({ ok: true, playerId: existing.id, name: existing.name });
-    broadcastState();
+    callback?.({
+      ok: true,
+      playerId: existing.id,
+      roomId: room.roomId,
+      name: existing.name,
+    });
+    broadcastRoomState(room);
+  });
+
+  socket.on('start_game', (payload, callback) => {
+    const playerId = typeof payload?.playerId === 'string' ? payload.playerId : null;
+    const room = findRoomByPlayerId(playerId);
+    const player = room?.players.find((p) => p.id === playerId && p.socketId === socket.id);
+    if (!room || !player) {
+      callback?.({ ok: false, error: 'Player or room not found.' });
+      return;
+    }
+    if (player.seatOrder !== 0) {
+      callback?.({ ok: false, error: 'Only the room host (Seat 1) can start the match.' });
+      return;
+    }
+    if (room.status !== 'waiting') {
+      callback?.({ ok: false, error: 'Game is already active or finished.' });
+      return;
+    }
+    if (room.players.length < MAX_PLAYERS) {
+      callback?.({
+        ok: false,
+        error: `Need ${MAX_PLAYERS} players to start (${room.players.length}/${MAX_PLAYERS}).`,
+      });
+      return;
+    }
+
+    startGame(room);
+    callback?.({ ok: true });
+    broadcastRoomState(room);
+    broadcastRoomsList();
   });
 
   socket.on('leave_lobby', (payload, callback) => {
     const playerId = typeof payload?.playerId === 'string' ? payload.playerId : null;
-    if (!playerId) {
+    const room = findRoomByPlayerId(playerId);
+    if (!playerId || !room) {
       callback?.({ ok: false });
       return;
     }
 
-    const wasPlaying = gameState.status === 'playing';
-    const wasCurrentTurn = gameState.currentTurnPlayerId === playerId;
+    const wasPlaying = room.status === 'playing';
+    const wasCurrentTurn = room.currentTurnPlayerId === playerId;
 
-    gameState.players = gameState.players
+    room.players = room.players
       .filter((p) => p.id !== playerId)
       .map((p, idx) => ({ ...p, seatOrder: idx }));
 
-    if (gameState.players.length === 0) {
-      clearGameTimer();
-      gameState = createInitialState();
+    if (room.players.length === 0) {
+      clearRoomTimers(room);
+      rooms.delete(room.roomId);
       callback?.({ ok: true });
+      broadcastRoomsList();
       return;
     }
 
     if (wasPlaying) {
-      const playersWithCards = gameState.players.filter((p) => p.hand.length > 0);
-      if (gameState.players.length < 2 || playersWithCards.length <= 1) {
-        finalizeGame();
+      const playersWithCards = room.players.filter((p) => p.hand.length > 0);
+      if (room.players.length < 2 || playersWithCards.length <= 1) {
+        finalizeGame(room);
       } else if (wasCurrentTurn) {
-        gameState.currentTurnPlayerId = playersWithCards[0]?.id ?? null;
-        scheduleTurnTimer();
+        room.currentTurnPlayerId = playersWithCards[0]?.id ?? null;
+        scheduleTurnTimer(room);
       }
-    } else if (gameState.status === 'finished' && gameState.players.length < MAX_PLAYERS) {
-      transitionToLobby();
+    } else if (room.status === 'finished' && room.players.length < MAX_PLAYERS) {
+      transitionToLobby(room);
     }
 
     callback?.({ ok: true });
-    broadcastState();
+    broadcastRoomState(room);
+    broadcastRoomsList();
   });
 
   socket.on('arm_power_card', (payload, callback) => {
     const playerId = typeof payload?.playerId === 'string' ? payload.playerId : null;
-    const player = gameState.players.find((p) => p.id === playerId && p.socketId === socket.id);
-    if (!player) {
+    const room = findRoomByPlayerId(playerId);
+    const player = room?.players.find((p) => p.id === playerId && p.socketId === socket.id);
+    if (!room || !player) {
       callback?.({ ok: false, error: 'Player not found.' });
       return;
     }
-    if (gameState.status !== 'playing') {
+    if (room.status !== 'playing') {
       callback?.({ ok: false, error: 'Game is not active.' });
       return;
     }
@@ -516,37 +682,44 @@ io.on('connection', (socket) => {
 
     player.powerCardArmed = Boolean(payload?.armed);
     callback?.({ ok: true });
-    broadcastState();
+    broadcastRoomState(room);
   });
 
   socket.on('play_round', (payload, callback) => {
     const playerId = typeof payload?.playerId === 'string' ? payload.playerId : null;
+    const room = findRoomByPlayerId(playerId);
+    if (!room) {
+      callback?.({ ok: false, error: 'Room not found.' });
+      return;
+    }
     const stat = payload?.stat;
-    const result = executeRound(playerId, stat);
+    const result = executeRound(room, playerId, stat);
     callback?.(result);
   });
 
-  socket.on('play_again', (_payload, callback) => {
-    if (gameState.status !== 'finished') {
+  socket.on('play_again', (payload, callback) => {
+    const playerId = typeof payload?.playerId === 'string' ? payload.playerId : null;
+    const room = findRoomByPlayerId(playerId);
+    if (!room) {
+      callback?.({ ok: false, error: 'Room not found.' });
+      return;
+    }
+    if (room.status !== 'finished') {
       callback?.({ ok: false, error: 'Game is not finished yet.' });
       return;
     }
 
-    if (gameState.players.length === MAX_PLAYERS) {
-      startGame();
-    } else {
-      transitionToLobby();
-    }
-
+    transitionToLobby(room);
     callback?.({ ok: true });
-    broadcastState();
+    broadcastRoomState(room);
+    broadcastRoomsList();
   });
 
   socket.on('disconnect', () => {
-    const player = gameState.players.find((p) => p.socketId === socket.id);
-    if (player) {
-      player.connected = false;
-      broadcastState();
+    const found = findRoomBySocketId(socket.id);
+    if (found) {
+      found.player.connected = false;
+      broadcastRoomState(found.room);
     }
   });
 });

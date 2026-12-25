@@ -3,7 +3,7 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Swords, Dna } from 'lucide-react';
 import { socket } from './lib/socket';
 import { ALIEN_CARDS } from './data/aliens';
-import type { GameState, StatKey } from './types/game';
+import type { GameState, RoomSummary, StatKey } from './types/game';
 import { CosmicBackdrop } from './components/CosmicBackdrop';
 import { OmnitrixCore } from './components/OmnitrixCore';
 import { JoinView } from './components/JoinView';
@@ -19,6 +19,7 @@ export function App() {
     localStorage.getItem(STORAGE_KEY)
   );
   const [gameState, setGameState] = useState<GameState | null>(null);
+  const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [tab, setTab] = useState<Tab>('play');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +61,10 @@ export function App() {
       setGameState(state);
     };
 
+    const onRoomsList = (list: RoomSummary[]) => {
+      setRooms(list);
+    };
+
     const onConnect = () => {
       setError(null);
       const storedId = localStorage.getItem(STORAGE_KEY);
@@ -77,6 +82,7 @@ export function App() {
     };
 
     socket.on('game_state', onGameState);
+    socket.on('rooms_list', onRoomsList);
     socket.on('connect', onConnect);
     socket.on('connect_error', onConnectError);
 
@@ -86,12 +92,40 @@ export function App() {
 
     return () => {
       socket.off('game_state', onGameState);
+      socket.off('rooms_list', onRoomsList);
       socket.off('connect', onConnect);
       socket.off('connect_error', onConnectError);
     };
   }, [attemptRejoin]);
 
-  const handleJoin = async (name: string) => {
+  const handleCreateRoom = async (name: string) => {
+    setError(null);
+    if (!socket.connected) {
+      socket.connect();
+      setError('Connecting to game server... Render free tier can take ~30s to wake up. Please try again in a few seconds.');
+      return;
+    }
+    setBusy(true);
+    socket.timeout(15000).emit(
+      'create_room',
+      { name },
+      (err: Error | null, res?: { ok: boolean; playerId?: string; roomId?: string; error?: string }) => {
+        setBusy(false);
+        if (err) {
+          setError('Server timed out responding. Please try again.');
+          return;
+        }
+        if (!res?.ok || !res.playerId) {
+          setError(res?.error ?? 'Could not create room.');
+          return;
+        }
+        localStorage.setItem(STORAGE_KEY, res.playerId);
+        setPlayerId(res.playerId);
+      }
+    );
+  };
+
+  const handleJoin = async (name: string, roomId: string) => {
     setError(null);
     if (!socket.connected) {
       socket.connect();
@@ -101,7 +135,7 @@ export function App() {
     setBusy(true);
     socket.timeout(15000).emit(
       'join_game',
-      { name },
+      { name, roomId },
       (err: Error | null, res?: { ok: boolean; playerId?: string; error?: string }) => {
         setBusy(false);
         if (err) {
@@ -162,6 +196,16 @@ export function App() {
     setError(null);
     setBusy(true);
     socket.emit('play_again', { playerId }, (res: { ok: boolean; error?: string }) => {
+      setBusy(false);
+      if (!res?.ok && res?.error) setError(res.error);
+    });
+  };
+
+  const handleStartGame = () => {
+    if (!playerId) return;
+    setError(null);
+    setBusy(true);
+    socket.emit('start_game', { playerId }, (res: { ok: boolean; error?: string }) => {
       setBusy(false);
       if (!res?.ok && res?.error) setError(res.error);
     });
@@ -228,7 +272,7 @@ export function App() {
                     }`}
                   >
                     <Dna className="w-3.5 h-3.5" />
-                    40 DNA Cards
+                    53 DNA Cards
                   </button>
                 </div>
               </div>
@@ -266,6 +310,7 @@ export function App() {
                   onPickStat={handlePickStat}
                   onLeaveLobby={handleLeaveLobby}
                   onPlayAgain={handlePlayAgain}
+                  onStartGame={handleStartGame}
                 />
               </motion.div>
             ) : (
@@ -276,7 +321,13 @@ export function App() {
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.22, ease: 'easeInOut' }}
               >
-                <JoinView onJoin={handleJoin} error={error} busy={busy} />
+                <JoinView
+                  rooms={rooms}
+                  onCreateRoom={handleCreateRoom}
+                  onJoin={handleJoin}
+                  error={error}
+                  busy={busy}
+                />
               </motion.div>
             )}
           </AnimatePresence>

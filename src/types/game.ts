@@ -43,7 +43,16 @@ export interface RoundRecord {
   played_cards: PlayedCardSummary[];
 }
 
+export interface RoomSummary {
+  roomId: string;
+  status: 'waiting' | 'playing' | 'finished';
+  playerCount: number;
+  maxPlayers: number;
+  hostName: string;
+}
+
 export interface GameState {
+  roomId: string;
   status: 'waiting' | 'playing' | 'finished';
   maxPlayers: number;
   currentTurnPlayerId: string | null;

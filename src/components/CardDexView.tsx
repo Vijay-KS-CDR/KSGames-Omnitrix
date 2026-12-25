@@ -22,7 +22,7 @@ export const CardDexView: React.FC = () => {
             Omnitrix DNA Archive
           </div>
           <h2 className="text-lg font-black text-white tracking-tight uppercase">
-            40 Alien Deck ({filtered.length})
+            53 Alien Deck ({filtered.length})
           </h2>
         </div>
         <div className="relative">
