@@ -48,6 +48,7 @@ export function App() {
     };
 
     const onConnect = () => {
+      setError(null);
       const storedId = localStorage.getItem(STORAGE_KEY);
       if (storedId) {
         attemptRejoin(storedId);
@@ -56,8 +57,15 @@ export function App() {
       }
     };
 
+    const onConnectError = (err: Error) => {
+      setBusy(false);
+      setInitializing(false);
+      setError(`Cannot reach game server (${err.message}). If using Render free tier, it may be waking up—wait a moment and try again.`);
+    };
+
     socket.on('game_state', onGameState);
     socket.on('connect', onConnect);
+    socket.on('connect_error', onConnectError);
 
     if (socket.connected) {
       onConnect();
@@ -66,17 +74,27 @@ export function App() {
     return () => {
       socket.off('game_state', onGameState);
       socket.off('connect', onConnect);
+      socket.off('connect_error', onConnectError);
     };
   }, [attemptRejoin]);
 
   const handleJoin = async (name: string) => {
     setError(null);
+    if (!socket.connected) {
+      socket.connect();
+      setError('Connecting to game server... Render free tier can take ~30s to wake up. Please try again in a few seconds.');
+      return;
+    }
     setBusy(true);
-    socket.emit(
+    socket.timeout(15000).emit(
       'join_game',
       { name },
-      (res: { ok: boolean; playerId?: string; error?: string }) => {
+      (err: Error | null, res?: { ok: boolean; playerId?: string; error?: string }) => {
         setBusy(false);
+        if (err) {
+          setError('Server timed out responding. Please try again.');
+          return;
+        }
         if (!res?.ok || !res.playerId) {
           setError(res?.error ?? 'Could not join game.');
           return;

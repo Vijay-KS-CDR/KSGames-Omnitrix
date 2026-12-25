@@ -9,7 +9,8 @@ const socketOptions = {
   reconnectionAttempts: Infinity,
   reconnectionDelay: 1000,
   reconnectionDelayMax: 5000,
-  transports: ['websocket', 'polling'],
+  timeout: 20000,
+  transports: ['polling', 'websocket'],
 };
 
 export const socket: Socket = serverUrl
