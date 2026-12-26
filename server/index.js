@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { Server } from 'socket.io';
 import { CARDS, CARD_MAP } from './cards.js';
+import { POKEMON_CARDS, POKEMON_CARD_MAP } from './pokemonCards.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,6 +19,49 @@ const MAX_PLAYERS = 4;
 const GAME_DURATION_MS = 15 * 60 * 1000;
 const TURN_DURATION_MS = 30 * 1000;
 const LOBBY_WAIT_DURATION_MS = 30 * 1000;
+const ROOM_OPEN_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+const DECK_CONFIGS = {
+  ben10: {
+    cards: CARDS,
+    map: CARD_MAP,
+    stats: ['power', 'speed', 'brain', 'transformTime', 'rank'],
+    lowerWinsStats: new Set(['transformTime', 'rank']),
+    strengthScore: (card) => {
+      const rankScore = ((CARDS.length + 1 - card.rank) / CARDS.length) * 100;
+      const transformScore = Math.max(0, (5.5 - card.transformTime) / 4.5) * 100;
+      return card.power + card.speed + card.brain + rankScore + transformScore;
+    },
+  },
+  pokemon: {
+    cards: POKEMON_CARDS,
+    map: POKEMON_CARD_MAP,
+    stats: ['hp', 'attack', 'defense', 'spAttack', 'spDefense', 'speed', 'rank'],
+    lowerWinsStats: new Set(['rank']),
+    strengthScore: (card) => {
+      const rankScore = ((20 - card.rank) / 19) * 100;
+      return card.total + rankScore;
+    },
+  },
+};
+
+function getDeckConfig(deckType) {
+  return deckType === 'pokemon' ? DECK_CONFIGS.pokemon : DECK_CONFIGS.ben10;
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 32).toString('hex');
+  return { salt, hash };
+}
+
+function verifyPassword(password, salt, expectedHash) {
+  if (!salt || !expectedHash) return false;
+  const candidate = crypto.scryptSync(password, salt, 32);
+  const expected = Buffer.from(expectedHash, 'hex');
+  if (candidate.length !== expected.length) return false;
+  return crypto.timingSafeEqual(candidate, expected);
+}
 
 const allowedOrigins = process.env.CLIENT_URL
   ? process.env.CLIENT_URL.split(',')
@@ -59,9 +103,13 @@ function generateRoomId() {
   return crypto.randomBytes(3).toString('hex').toUpperCase();
 }
 
-function createRoomState(roomId) {
+function createRoomState(roomId, deckType = 'ben10', passwordData = null) {
   return {
     roomId,
+    deckType: deckType === 'pokemon' ? 'pokemon' : 'ben10',
+    hasPassword: Boolean(passwordData),
+    passwordSalt: passwordData?.salt ?? null,
+    passwordHash: passwordData?.hash ?? null,
     status: 'waiting', // 'waiting' | 'playing' | 'finished'
     maxPlayers: MAX_PLAYERS,
     players: [],
@@ -72,11 +120,13 @@ function createRoomState(roomId) {
     startedAt: null,
     endsAt: null,
     lobbyWaitEndsAt: null,
+    autoCloseAt: null,
     winnerId: null,
     rounds: [],
     gameTimer: null,
     turnTimer: null,
     lobbyWaitTimer: null,
+    openTimer: null,
   };
 }
 
@@ -102,10 +152,13 @@ function findRoomBySocketId(socketId) {
 function buildRoomsList() {
   return Array.from(rooms.values()).map((room) => ({
     roomId: room.roomId,
+    deckType: room.deckType,
+    hasPassword: room.hasPassword,
     status: room.status,
     playerCount: room.players.length,
     maxPlayers: room.maxPlayers,
     hostName: room.players[0]?.name ?? 'Host',
+    autoCloseAt: room.autoCloseAt,
   }));
 }
 
@@ -135,6 +188,37 @@ function clearRoomTimers(room) {
     clearTimeout(room.lobbyWaitTimer);
     room.lobbyWaitTimer = null;
   }
+  if (room.openTimer) {
+    clearTimeout(room.openTimer);
+    room.openTimer = null;
+  }
+  room.autoCloseAt = null;
+}
+
+function scheduleOpenRoomTimeout(room) {
+  if (room.openTimer) {
+    clearTimeout(room.openTimer);
+    room.openTimer = null;
+  }
+  if (room.status !== 'waiting') {
+    room.autoCloseAt = null;
+    return;
+  }
+  room.autoCloseAt = new Date(Date.now() + ROOM_OPEN_TIMEOUT_MS).toISOString();
+  const expectedRoomId = room.roomId;
+  room.openTimer = setTimeout(() => {
+    const current = rooms.get(expectedRoomId);
+    if (!current || current.status !== 'waiting') return;
+    const message = `Room ${expectedRoomId} was closed automatically after remaining open for 5 minutes.`;
+    for (const p of current.players) {
+      if (p.socketId) {
+        io.to(p.socketId).emit('room_closed', { roomId: expectedRoomId, reason: message });
+      }
+    }
+    clearRoomTimers(current);
+    rooms.delete(expectedRoomId);
+    broadcastRoomsList();
+  }, ROOM_OPEN_TIMEOUT_MS);
 }
 
 function scheduleTurnTimer(room) {
@@ -160,7 +244,7 @@ function scheduleTurnTimer(room) {
     ) {
       return;
     }
-    const stats = ['power', 'speed', 'brain', 'transformTime', 'rank'];
+    const { stats } = getDeckConfig(room.deckType);
     const randomStat = stats[Math.floor(Math.random() * stats.length)];
     executeRound(room, expectedPlayerId, randomStat);
   }, TURN_DURATION_MS);
@@ -181,10 +265,8 @@ function transitionToLobby(room) {
   room.players.forEach((player, idx) => {
     player.seatOrder = idx;
     player.hand = [];
-    player.powerCard = null;
-    player.powerCardUsed = false;
-    player.powerCardArmed = false;
   });
+  scheduleOpenRoomTimeout(room);
 }
 
 function finalizeGame(room) {
@@ -210,17 +292,12 @@ function finalizeGame(room) {
   }, LOBBY_WAIT_DURATION_MS);
 }
 
-function cardStrengthScore(card) {
-  const rankScore = ((CARDS.length + 1 - card.rank) / CARDS.length) * 100;
-  const transformScore = Math.max(0, (5.5 - card.transformTime) / 4.5) * 100;
-  return card.power + card.speed + card.brain + rankScore + transformScore;
-}
-
-function dealFairHands(playerCount) {
-  const cardsPerPlayer = Math.floor(CARDS.length / playerCount);
+function dealFairHands(deckType, playerCount) {
+  const { cards, strengthScore } = getDeckConfig(deckType);
+  const cardsPerPlayer = Math.floor(cards.length / playerCount);
   const totalToDeal = cardsPerPlayer * playerCount;
 
-  const ranked = [...CARDS].sort((a, b) => cardStrengthScore(b) - cardStrengthScore(a));
+  const ranked = [...cards].sort((a, b) => strengthScore(b) - strengthScore(a));
   if (ranked.length > totalToDeal) {
     const midStart = Math.floor(ranked.length * 0.25);
     const midSpan = Math.max(1, Math.floor(ranked.length * 0.5));
@@ -245,14 +322,11 @@ function dealFairHands(playerCount) {
 
 function startGame(room) {
   clearRoomTimers(room);
-  const hands = dealFairHands(MAX_PLAYERS);
+  const hands = dealFairHands(room.deckType, MAX_PLAYERS);
 
   room.players.forEach((player, idx) => {
     player.seatOrder = idx;
     player.hand = hands[idx] ?? [];
-    player.powerCard = null;
-    player.powerCardUsed = false;
-    player.powerCardArmed = false;
   });
 
   const now = Date.now();
@@ -283,14 +357,14 @@ function buildPublicPlayers(room) {
     seatOrder: p.seatOrder,
     cardCount: p.hand.length,
     connected: p.connected,
-    powerCardUsed: p.powerCardUsed,
-    powerCardArmed: p.powerCardArmed,
   }));
 }
 
 function buildStateForPlayer(room, player) {
   return {
     roomId: room.roomId,
+    deckType: room.deckType,
+    hasPassword: room.hasPassword,
     status: room.status,
     maxPlayers: room.maxPlayers,
     currentTurnPlayerId: room.currentTurnPlayerId,
@@ -300,6 +374,7 @@ function buildStateForPlayer(room, player) {
     startedAt: room.startedAt,
     endsAt: room.endsAt,
     lobbyWaitEndsAt: room.lobbyWaitEndsAt,
+    autoCloseAt: room.autoCloseAt,
     winnerId: room.winnerId,
     rounds: room.rounds.slice(0, 5),
     players: buildPublicPlayers(room),
@@ -309,9 +384,6 @@ function buildStateForPlayer(room, player) {
           name: player.name,
           seatOrder: player.seatOrder,
           cardCount: player.hand.length,
-          powerCard: player.powerCard,
-          powerCardUsed: player.powerCardUsed,
-          powerCardArmed: player.powerCardArmed,
           hand: player.hand,
         }
       : null,
@@ -327,7 +399,8 @@ function broadcastRoomState(room) {
 }
 
 function executeRound(room, playerId, stat) {
-  if (!['power', 'speed', 'brain', 'transformTime', 'rank'].includes(stat)) {
+  const deck = getDeckConfig(room.deckType);
+  if (!deck.stats.includes(stat)) {
     return { ok: false, error: 'Invalid stat.' };
   }
 
@@ -347,37 +420,20 @@ function executeRound(room, playerId, stat) {
   }
 
   const activePlayers = room.players.filter((p) => p.hand.length > 0);
-  const switchActive = activePlayers.some(
-    (p) => p.powerCard === 'switch' && p.powerCardArmed && !p.powerCardUsed
-  );
-
   const plays = activePlayers.map((p) => {
     const cardId = p.hand.shift();
-    const card = CARD_MAP.get(cardId);
-    const usingPower = Boolean(p.powerCardArmed && !p.powerCardUsed);
-    const baseValue = card[stat];
-    const effectiveValue =
-      usingPower && p.powerCard === 'double'
-        ? Math.min(100, Math.round(baseValue * 1.35))
-        : baseValue;
-
-    if (usingPower) {
-      p.powerCardUsed = true;
-      p.powerCardArmed = false;
-    }
-
+    const card = deck.map.get(cardId);
+    const value = card[stat];
     return {
       player: p,
       cardId,
       cardName: card.name,
-      baseValue,
-      effectiveValue,
-      powerUsed: usingPower ? p.powerCard : null,
+      baseValue: value,
+      effectiveValue: value,
     };
   });
 
-  const isLowerWinsStat = stat === 'transformTime' || stat === 'rank';
-  const compareLowest = switchActive ? !isLowerWinsStat : isLowerWinsStat;
+  const compareLowest = deck.lowerWinsStats.has(stat);
   const bestValue = compareLowest
     ? Math.min(...plays.map((x) => x.effectiveValue))
     : Math.max(...plays.map((x) => x.effectiveValue));
@@ -386,7 +442,7 @@ function executeRound(room, playerId, stat) {
   const wasTie = winners.length > 1;
   const winnerId = wasTie ? null : winners[0].player.id;
   const roundNum = room.roundNumber + 1;
-  const roundCards = [];
+  let potSize = 0;
 
   if (wasTie) {
     for (const play of plays) {
@@ -395,18 +451,11 @@ function executeRound(room, playerId, stat) {
     room.tiePot = [];
   } else {
     const winner = winners[0].player;
-    for (const play of plays) {
-      if (play.player.id !== winner.id && play.powerUsed === 'shield') {
-        play.player.hand.push(play.cardId);
-      } else {
-        roundCards.push(play.cardId);
-      }
-    }
-
+    const roundCards = plays.map((play) => play.cardId);
     const wonCards = [...room.tiePot, ...roundCards];
     winner.hand.push(...wonCards);
     room.tiePot = [];
-    plays._potSize = wonCards.length;
+    potSize = wonCards.length;
   }
 
   const currentIdx = room.players.findIndex((p) => p.id === playerId);
@@ -420,8 +469,6 @@ function executeRound(room, playerId, stat) {
   }
   room.currentTurnPlayerId = nextTurnPlayerId;
 
-  const potSize = wasTie ? room.tiePot.length : (plays._potSize ?? roundCards.length);
-
   room.roundNumber = roundNum;
   room.rounds.unshift({
     round_number: roundNum,
@@ -429,7 +476,6 @@ function executeRound(room, playerId, stat) {
     stat_chosen: stat,
     winner_user_id: winnerId,
     was_tie: wasTie,
-    switch_active: switchActive,
     pot_size: potSize,
     played_cards: plays.map((x) => ({
       user_id: x.player.id,
@@ -438,7 +484,6 @@ function executeRound(room, playerId, stat) {
       card_name: x.cardName,
       base_value: x.baseValue,
       effective_value: x.effectiveValue,
-      power_used: x.powerUsed,
     })),
   });
 
@@ -463,8 +508,21 @@ io.on('connection', (socket) => {
 
   socket.on('create_room', (payload, callback) => {
     const rawName = typeof payload?.name === 'string' ? payload.name.trim() : '';
+    const rawDeckType = payload?.deckType === 'pokemon' ? 'pokemon' : payload?.deckType === 'ben10' ? 'ben10' : null;
+    const rawPassword = typeof payload?.password === 'string' ? payload.password.trim() : '';
+
     if (!rawName || rawName.length > 20) {
       callback?.({ ok: false, error: 'Please enter a name (1-20 characters).' });
+      return;
+    }
+
+    if (!rawDeckType) {
+      callback?.({ ok: false, error: 'Please select a valid card deck (Ben 10 or Pokémon).' });
+      return;
+    }
+
+    if (rawPassword.length > 32) {
+      callback?.({ ok: false, error: 'Room password must be 32 characters or fewer.' });
       return;
     }
 
@@ -476,8 +534,9 @@ io.on('connection', (socket) => {
       return;
     }
 
+    const passwordData = rawPassword ? hashPassword(rawPassword) : null;
     const roomId = generateRoomId();
-    const room = createRoomState(roomId);
+    const room = createRoomState(roomId, rawDeckType, passwordData);
     const player = {
       id: crypto.randomUUID(),
       name: rawName,
@@ -485,15 +544,19 @@ io.on('connection', (socket) => {
       socketId: socket.id,
       connected: true,
       hand: [],
-      powerCard: null,
-      powerCardUsed: false,
-      powerCardArmed: false,
     };
 
     room.players.push(player);
     rooms.set(roomId, room);
+    scheduleOpenRoomTimeout(room);
 
-    callback?.({ ok: true, playerId: player.id, roomId, name: player.name });
+    callback?.({
+      ok: true,
+      playerId: player.id,
+      roomId,
+      name: player.name,
+      deckType: room.deckType,
+    });
     broadcastRoomState(room);
     broadcastRoomsList();
   });
@@ -502,6 +565,7 @@ io.on('connection', (socket) => {
     const rawName = typeof payload?.name === 'string' ? payload.name.trim() : '';
     const rawRoomId =
       typeof payload?.roomId === 'string' ? payload.roomId.trim().toUpperCase() : '';
+    const rawPassword = typeof payload?.password === 'string' ? payload.password.trim() : '';
 
     if (!rawName || rawName.length > 20) {
       callback?.({ ok: false, error: 'Please enter a name (1-20 characters).' });
@@ -517,6 +581,25 @@ io.on('connection', (socket) => {
     if (!room) {
       callback?.({ ok: false, error: `Room "${rawRoomId}" not found.` });
       return;
+    }
+
+    if (room.hasPassword) {
+      if (!rawPassword) {
+        callback?.({
+          ok: false,
+          requiresPassword: true,
+          error: `Room ${rawRoomId} is password-protected. Please enter the password.`,
+        });
+        return;
+      }
+      if (!verifyPassword(rawPassword, room.passwordSalt, room.passwordHash)) {
+        callback?.({
+          ok: false,
+          requiresPassword: true,
+          error: 'Incorrect room password. Please try again.',
+        });
+        return;
+      }
     }
 
     if (room.status !== 'waiting') {
@@ -550,14 +633,17 @@ io.on('connection', (socket) => {
       socketId: socket.id,
       connected: true,
       hand: [],
-      powerCard: null,
-      powerCardUsed: false,
-      powerCardArmed: false,
     };
 
     room.players.push(player);
 
-    callback?.({ ok: true, playerId: player.id, roomId: room.roomId, name: player.name });
+    callback?.({
+      ok: true,
+      playerId: player.id,
+      roomId: room.roomId,
+      name: player.name,
+      deckType: room.deckType,
+    });
     broadcastRoomState(room);
     broadcastRoomsList();
   });
@@ -586,6 +672,7 @@ io.on('connection', (socket) => {
       playerId: existing.id,
       roomId: room.roomId,
       name: existing.name,
+      deckType: room.deckType,
     });
     broadcastRoomState(room);
   });
@@ -658,32 +745,6 @@ io.on('connection', (socket) => {
     callback?.({ ok: true });
     broadcastRoomState(room);
     broadcastRoomsList();
-  });
-
-  socket.on('arm_power_card', (payload, callback) => {
-    const playerId = typeof payload?.playerId === 'string' ? payload.playerId : null;
-    const room = findRoomByPlayerId(playerId);
-    const player = room?.players.find((p) => p.id === playerId && p.socketId === socket.id);
-    if (!room || !player) {
-      callback?.({ ok: false, error: 'Player not found.' });
-      return;
-    }
-    if (room.status !== 'playing') {
-      callback?.({ ok: false, error: 'Game is not active.' });
-      return;
-    }
-    if (player.powerCardUsed) {
-      callback?.({ ok: false, error: 'Power card already used this game.' });
-      return;
-    }
-    if (player.hand.length === 0) {
-      callback?.({ ok: false, error: 'No cards left.' });
-      return;
-    }
-
-    player.powerCardArmed = Boolean(payload?.armed);
-    callback?.({ ok: true });
-    broadcastRoomState(room);
   });
 
   socket.on('play_round', (payload, callback) => {

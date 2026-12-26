@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { Swords, Dna } from 'lucide-react';
+import { Swords, Layers } from 'lucide-react';
 import { socket } from './lib/socket';
 import { ALIEN_CARDS } from './data/aliens';
-import type { GameState, RoomSummary, StatKey } from './types/game';
-import { CosmicBackdrop } from './components/CosmicBackdrop';
+import { POKEMON_CARDS } from './data/pokemon';
+import type { DeckType, GameState, RoomSummary, StatKey } from './types/game';
+import { CosmicBackdrop, type ArenaTheme } from './components/CosmicBackdrop';
 import { OmnitrixCore } from './components/OmnitrixCore';
+import { PokeballCore } from './components/PokeballCore';
+import { BrandEmblem } from './components/BrandEmblem';
 import { JoinView } from './components/JoinView';
 import { GameRoomView } from './components/GameRoomView';
 import { CardDexView } from './components/CardDexView';
@@ -21,6 +24,7 @@ export function App() {
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [tab, setTab] = useState<Tab>('play');
+  const [dexDeck, setDexDeck] = useState<DeckType>('pokemon');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [initializing, setInitializing] = useState(() =>
@@ -45,7 +49,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const preloaded: HTMLImageElement[] = ALIEN_CARDS.map((card) => {
+    const preloaded: HTMLImageElement[] = [...ALIEN_CARDS, ...POKEMON_CARDS].map((card) => {
       const img = new Image();
       img.decoding = 'async';
       img.src = encodeURI(card.image);
@@ -59,10 +63,21 @@ export function App() {
   useEffect(() => {
     const onGameState = (state: GameState) => {
       setGameState(state);
+      setDexDeck(state.deckType);
     };
 
     const onRoomsList = (list: RoomSummary[]) => {
       setRooms(list);
+    };
+
+    const onRoomClosed = (payload: { roomId?: string; reason?: string }) => {
+      localStorage.removeItem(STORAGE_KEY);
+      setPlayerId(null);
+      setGameState(null);
+      setBusy(false);
+      setError(
+        payload?.reason ?? 'This room was automatically closed after 5 minutes of waiting.'
+      );
     };
 
     const onConnect = () => {
@@ -75,14 +90,21 @@ export function App() {
       }
     };
 
+    const isRemoteServer = Boolean(import.meta.env.VITE_SERVER_URL?.trim());
+    const offlineErrorMessage = (detail?: string) =>
+      isRemoteServer
+        ? `Cannot reach game server${detail ? ` (${detail})` : ''}. Wait a moment and try again.`
+        : `Cannot reach local game server on port 3000${detail ? ` (${detail})` : ''}. Start it with \`npm run server\` and try again.`;
+
     const onConnectError = (err: Error) => {
       setBusy(false);
       setInitializing(false);
-      setError(`Cannot reach game server (${err.message}). If using Render free tier, it may be waking up—wait a moment and try again.`);
+      setError(offlineErrorMessage(err.message));
     };
 
     socket.on('game_state', onGameState);
     socket.on('rooms_list', onRoomsList);
+    socket.on('room_closed', onRoomClosed);
     socket.on('connect', onConnect);
     socket.on('connect_error', onConnectError);
 
@@ -93,23 +115,31 @@ export function App() {
     return () => {
       socket.off('game_state', onGameState);
       socket.off('rooms_list', onRoomsList);
+      socket.off('room_closed', onRoomClosed);
       socket.off('connect', onConnect);
       socket.off('connect_error', onConnectError);
     };
   }, [attemptRejoin]);
 
-  const handleCreateRoom = async (name: string) => {
+  const handleCreateRoom = async (name: string, deckType: DeckType, password: string) => {
     setError(null);
     if (!socket.connected) {
       socket.connect();
-      setError('Connecting to game server... Render free tier can take ~30s to wake up. Please try again in a few seconds.');
+      setError(
+        import.meta.env.VITE_SERVER_URL?.trim()
+          ? 'Connecting to game server... Please try again in a few seconds.'
+          : 'Cannot reach local game server on port 3000. Run `npm run server` and try again.'
+      );
       return;
     }
     setBusy(true);
     socket.timeout(15000).emit(
       'create_room',
-      { name },
-      (err: Error | null, res?: { ok: boolean; playerId?: string; roomId?: string; error?: string }) => {
+      { name, deckType, password },
+      (
+        err: Error | null,
+        res?: { ok: boolean; playerId?: string; roomId?: string; error?: string }
+      ) => {
         setBusy(false);
         if (err) {
           setError('Server timed out responding. Please try again.');
@@ -125,17 +155,21 @@ export function App() {
     );
   };
 
-  const handleJoin = async (name: string, roomId: string) => {
+  const handleJoin = async (name: string, roomId: string, password: string) => {
     setError(null);
     if (!socket.connected) {
       socket.connect();
-      setError('Connecting to game server... Render free tier can take ~30s to wake up. Please try again in a few seconds.');
+      setError(
+        import.meta.env.VITE_SERVER_URL?.trim()
+          ? 'Connecting to game server... Please try again in a few seconds.'
+          : 'Cannot reach local game server on port 3000. Run `npm run server` and try again.'
+      );
       return;
     }
     setBusy(true);
     socket.timeout(15000).emit(
       'join_game',
-      { name, roomId },
+      { name, roomId, password },
       (err: Error | null, res?: { ok: boolean; playerId?: string; error?: string }) => {
         setBusy(false);
         if (err) {
@@ -162,20 +196,6 @@ export function App() {
       setGameState(null);
       setError(null);
     });
-  };
-
-  const handleArmPowerCard = (armed: boolean) => {
-    if (!playerId) return;
-    setError(null);
-    setBusy(true);
-    socket.emit(
-      'arm_power_card',
-      { playerId, armed },
-      (res: { ok: boolean; error?: string }) => {
-        setBusy(false);
-        if (!res?.ok && res?.error) setError(res.error);
-      }
-    );
   };
 
   const handlePickStat = (stat: StatKey) => {
@@ -211,11 +231,17 @@ export function App() {
     });
   };
 
+  const inRoom = Boolean(playerId && gameState);
+  const activeTheme: ArenaTheme =
+    tab === 'cards' ? dexDeck : inRoom ? gameState!.deckType : 'lobby';
+  const isPoke = activeTheme === 'pokemon';
+  const isBen10 = activeTheme === 'ben10';
+
   if (initializing) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#181818] text-[#91FF16] text-xs font-bold tracking-[0.22em] uppercase">
-        <OmnitrixCore size="md" active />
-        <span>Syncing Omnitrix Core...</span>
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#0C1018] text-slate-200 text-xs font-bold tracking-[0.22em] uppercase">
+        <BrandEmblem size="lg" />
+        <span>Syncing KSGames Arena...</span>
       </div>
     );
   }
@@ -223,41 +249,90 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen flex flex-col relative">
-        <CosmicBackdrop />
+        <CosmicBackdrop theme={activeTheme} />
 
-        {/* Header */}
-        <header className="sticky top-0 z-20 relative bg-[#191B1A]/95 border-b border-[#373737] overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.65)]">
-          {/* Subtle moving green energy beam along header bottom */}
+        {/* Dynamic Themed Header */}
+        <header
+          className={`sticky top-0 z-20 relative border-b overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.75)] ${isPoke
+            ? 'bg-gradient-to-r from-[#5C1116] via-[#8F1D21] to-[#1A253A] border-slate-400/50'
+            : isBen10
+              ? 'bg-[#191B1A]/95 border-[#373737]'
+              : 'bg-[#0C0B09]/95 border-[#D4AF37]/30'
+            }`}
+        >
+          {/* Subtle moving beam along header bottom */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 left-0 w-1/3 h-[2px] bg-gradient-to-r from-transparent via-[#91FF16] to-transparent animate-header-sweep"
+            className={`pointer-events-none absolute bottom-0 left-0 w-1/3 h-[2px] animate-header-sweep bg-gradient-to-r from-transparent to-transparent ${isPoke
+              ? 'via-[#FACC15]'
+              : isBen10
+                ? 'via-[#91FF16]'
+                : 'via-[#D4AF37]/80'
+              }`}
           />
 
           <div className="max-w-7xl mx-auto px-4 h-16 sm:h-[72px] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3.5">
-              <OmnitrixCore size="md" active />
+            <div className="flex items-center gap-3">
+              {isPoke ? (
+                <PokeballCore size="md" active />
+              ) : isBen10 ? (
+                <OmnitrixCore size="md" active />
+              ) : (
+                <BrandEmblem size="md" />
+              )}
+
               <div>
                 <h1 className="font-black text-xl sm:text-2xl tracking-tight leading-none">
-                  <span className="text-white">KS</span>
-                  <span className="text-[#91FF16]">GAMES</span>
+                  {isPoke ? (
+                    <span className="bg-gradient-to-b from-[#FEF08A] via-[#FACC15] to-[#D97706] bg-clip-text text-transparent drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]">
+                      KSGAMES
+                    </span>
+                  ) : isBen10 ? (
+                    <>
+                      <span className="text-white">KS</span>
+                      <span className="text-[#91FF16]">GAMES</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-white">KS</span>
+                      <span className="text-amber-300">GAMES</span>
+                    </>
+                  )}
                 </h1>
-                <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.22em] text-[#AAAAAA]">
-                  Omnitrix Card Battle
+                <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] text-slate-200/85">
+                  {isPoke
+                    ? 'Pokémon Card Battle'
+                    : isBen10
+                      ? 'Omnitrix Card Battle'
+                      : 'Multi-Deck Card Arena'}
                 </span>
               </div>
             </div>
 
             <nav className="omni-glow-subtle">
-              <div className="omni-chamfer-sm p-[1.5px] bg-[#6E6E6E]/70">
-                <div className="omni-chamfer-sm flex items-center gap-1 bg-[#1A1C1B] p-1">
+              <div
+                className={`omni-chamfer-sm p-[1.5px] ${isPoke
+                  ? 'bg-gradient-to-r from-slate-200/80 via-slate-400/70 to-slate-200/80'
+                  : isBen10
+                    ? 'bg-[#6E6E6E]/70'
+                    : 'bg-[#D4AF37]/45'
+                  }`}
+              >
+                <div
+                  className={`omni-chamfer-sm flex items-center gap-1 p-1 ${isPoke ? 'bg-[#101828]/95' : isBen10 ? 'bg-[#16191F]' : 'bg-[#0A0907]'
+                    }`}
+                >
                   <button
                     type="button"
                     onClick={() => setTab('play')}
-                    className={`omni-chamfer-sm inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all duration-150 ${
-                      tab === 'play'
-                        ? 'bg-[#91FF16] text-[#141615] shadow-[0_0_16px_rgba(145,255,22,0.45)]'
-                        : 'text-[#AAAAAA] hover:text-white'
-                    }`}
+                    className={`omni-chamfer-sm inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all duration-150 ${tab === 'play'
+                      ? isPoke
+                        ? 'bg-gradient-to-r from-[#EA580C] via-[#F59E0B] to-[#FACC15] text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
+                        : isBen10
+                          ? 'bg-[#91FF16] text-[#141615] shadow-[0_0_16px_rgba(145,255,22,0.45)]'
+                          : 'bg-gradient-to-r from-[#F0D175] to-[#C29422] text-[#0B0A08]'
+                      : 'text-[#B5AF9E] hover:text-[#FAF6E9]'
+                      }`}
                   >
                     <Swords className="w-3.5 h-3.5" />
                     Battle Arena
@@ -265,14 +340,17 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setTab('cards')}
-                    className={`omni-chamfer-sm inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all duration-150 ${
-                      tab === 'cards'
-                        ? 'bg-[#91FF16] text-[#141615] shadow-[0_0_16px_rgba(145,255,22,0.45)]'
-                        : 'text-[#AAAAAA] hover:text-white'
-                    }`}
+                    className={`omni-chamfer-sm inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all duration-150 ${tab === 'cards'
+                      ? isPoke
+                        ? 'bg-gradient-to-r from-[#EA580C] via-[#F59E0B] to-[#FACC15] text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
+                        : isBen10
+                          ? 'bg-[#91FF16] text-[#141615] shadow-[0_0_16px_rgba(145,255,22,0.45)]'
+                          : 'bg-gradient-to-r from-[#F0D175] to-[#C29422] text-[#0B0A08]'
+                      : 'text-[#B5AF9E] hover:text-[#FAF6E9]'
+                      }`}
                   >
-                    <Dna className="w-3.5 h-3.5" />
-                    60 DNA Cards
+                    <Layers className="w-3.5 h-3.5" />
+                    {isPoke ? '60 Pokémon Cards' : isBen10 ? '60 DNA Cards' : 'Card Decks'}
                   </button>
                 </div>
               </div>
@@ -291,7 +369,7 @@ export function App() {
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: 'easeInOut' }}
               >
-                <CardDexView />
+                <CardDexView initialDeck={dexDeck} onDeckChange={setDexDeck} />
               </motion.div>
             ) : playerId && gameState ? (
               <motion.div
@@ -306,7 +384,6 @@ export function App() {
                   playerId={playerId}
                   actionBusy={busy}
                   error={error}
-                  onArmPowerCard={handleArmPowerCard}
                   onPickStat={handlePickStat}
                   onLeaveLobby={handleLeaveLobby}
                   onPlayAgain={handlePlayAgain}
@@ -334,8 +411,16 @@ export function App() {
         </main>
 
         {/* Footer */}
-        <footer className="border-t border-[#373737] bg-[#1C1C1C] py-4 text-center text-xs text-[#6E6E6E] tracking-wide">
-          developed by <span className="text-[#91FF16] font-bold">xytrix</span>
+        <footer
+          className={`border-t py-4 text-center text-xs tracking-wide ${isPoke
+            ? 'border-slate-700/80 bg-[#0B1222] text-slate-400'
+            : 'border-[#2B313C] bg-[#0F141D] text-slate-500'
+            }`}
+        >
+          developed by{' '}
+          <span className={isPoke ? 'text-[#FACC15] font-bold' : isBen10 ? 'text-[#91FF16] font-bold' : 'text-amber-300 font-bold'}>
+            xytrix
+          </span>
         </footer>
       </div>
     </MotionConfig>

@@ -1,15 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Crown, Shield } from 'lucide-react';
-import { ALIEN_MAP } from '../data/aliens';
-import type { PublicPlayer, RoundRecord } from '../types/game';
+import { Crown } from 'lucide-react';
+import {
+  formatStatLabel,
+  formatStatValue,
+  getDeckCard,
+  getStatBarPercent,
+  isLowerWinsStat,
+} from '../data/decks';
+import type { DeckType, PublicPlayer, RoundRecord } from '../types/game';
 import { AnimatedCounter } from './AnimatedCounter';
 import { OmnitrixCore } from './OmnitrixCore';
+import { PokeballCore } from './PokeballCore';
+import { KsCardBack } from './KsCardBack';
 
 export interface ClashSnapshot {
   round: RoundRecord;
   players: PublicPlayer[];
   prevTiePotCount: number;
+  deckType: DeckType;
 }
 
 interface RoundClashOverlayProps {
@@ -35,7 +44,9 @@ interface TravelVector {
 
 function playVictoryTone() {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
@@ -62,7 +73,8 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
   myPlayerId,
   onComplete,
 }) => {
-  const { round, players, prevTiePotCount } = snapshot;
+  const { round, players, prevTiePotCount, deckType } = snapshot;
+  const isPoke = deckType === 'pokemon';
   const [stage, setStage] = useState<BattleStage>('ARENA_ACTIVATION');
   const [flippedCount, setFlippedCount] = useState(0);
   const [activeTravelIdx, setActiveTravelIdx] = useState(-1);
@@ -92,28 +104,10 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
     ? playedMap.get(round.winner_user_id) ?? null
     : null;
 
-  const isLowerWinsStat =
-    round.stat_chosen === 'transformTime' || round.stat_chosen === 'rank';
-  const compareLowest = round.switch_active ? !isLowerWinsStat : isLowerWinsStat;
-
-  const statLabel =
-    round.stat_chosen === 'transformTime'
-      ? 'TRANSFORM'
-      : round.stat_chosen.toUpperCase();
-
-  const formatStatVal = (val: number) =>
-    round.stat_chosen === 'transformTime'
-      ? `${val.toFixed(1)}s`
-      : round.stat_chosen === 'rank'
-      ? `#${val}`
-      : String(val);
-
-  const statBarPercent = (val: number) =>
-    round.stat_chosen === 'transformTime'
-      ? Math.max(12, Math.min(100, ((6 - val) / 5) * 100))
-      : round.stat_chosen === 'rank'
-      ? Math.max(8, Math.min(100, ((61 - val) / 60) * 100))
-      : Math.min(100, val);
+  const compareLowest = isLowerWinsStat(deckType, round.stat_chosen);
+  const statLabel = formatStatLabel(round.stat_chosen);
+  const formatStatVal = (val: number) => formatStatValue(round.stat_chosen, val);
+  const statBarPercent = (val: number) => getStatBarPercent(deckType, round.stat_chosen, val);
 
   const bestValue = useMemo(() => {
     if (round.played_cards.length === 0) return 0;
@@ -133,12 +127,9 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
 
   const collectedFromOthersCount = useMemo(() => {
     if (round.was_tie) return 0;
-    return round.played_cards.filter(
-      (pc) => pc.user_id !== round.winner_user_id && pc.power_used !== 'shield'
-    ).length;
+    return round.played_cards.filter((pc) => pc.user_id !== round.winner_user_id).length;
   }, [round.was_tie, round.played_cards, round.winner_user_id]);
 
-  // 7-Stage Cinematic Sequence Controller
   useEffect(() => {
     let cancelled = false;
     const timers: number[] = [];
@@ -182,8 +173,6 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
         let targetEl: HTMLDivElement | null = null;
         if (round.was_tie) {
           targetEl = seatRefs.current[pc.user_id] ?? null;
-        } else if (pc.power_used === 'shield' && pc.user_id !== round.winner_user_id) {
-          targetEl = seatRefs.current[pc.user_id] ?? null;
         } else if (round.winner_user_id && pc.user_id !== round.winner_user_id) {
           targetEl = seatRefs.current[round.winner_user_id] ?? null;
         }
@@ -212,7 +201,6 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
     };
 
     const runSequence = async () => {
-      // STAGE 1: ARENA_ACTIVATION (1250ms)
       setStage('ARENA_ACTIVATION');
       await wait(120);
       if (cancelled) return;
@@ -220,12 +208,10 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
       await wait(1130);
       if (cancelled) return;
 
-      // STAGE 2: CARD_LAUNCH (950ms)
       setStage('CARD_LAUNCH');
       await wait(950);
       if (cancelled) return;
 
-      // STAGE 3: CARD_REVEAL (staggered 520ms per card + 350ms settle)
       setStage('CARD_REVEAL');
       for (let i = 1; i <= round.played_cards.length; i++) {
         if (cancelled) return;
@@ -235,18 +221,15 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
       await wait(350);
       if (cancelled) return;
 
-      // STAGE 4: STAT_COMPARISON (1300ms)
       setStage('STAT_COMPARISON');
       await wait(1300);
       if (cancelled) return;
 
-      // STAGE 5: WINNER_REVEAL (1650ms)
       setStage('WINNER_REVEAL');
       if (!round.was_tie) playVictoryTone();
       await wait(1650);
       if (cancelled) return;
 
-      // STAGE 6: CARD_COLLECTION (preserves existing physical collection logic)
       measureCollectionVectors();
       setStage('CARD_COLLECTION');
       await wait(240);
@@ -272,7 +255,6 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
       await wait(750);
       if (cancelled) return;
 
-      // STAGE 7: ROUND_TRANSITION (850ms) -> COMPLETE
       setStage('ROUND_TRANSITION');
       await wait(850);
       if (cancelled) return;
@@ -300,15 +282,25 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
     stage === 'CARD_COLLECTION' ||
     stage === 'ROUND_TRANSITION';
 
+  const accentHex = isPoke ? '#FACC15' : '#91FF16';
+  const secondaryRing = isPoke ? 'border-red-500/45' : 'border-[#3BFF00]/45';
+  const primaryRing = isPoke ? 'border-amber-400/45' : 'border-[#91FF16]/45';
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: stage === 'ROUND_TRANSITION' || stage === 'COMPLETE' ? 0 : 1 }}
       transition={{ duration: 0.45, ease: 'easeOut' }}
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#121212]/92 p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#090D16]/94 p-3 sm:p-6 overflow-y-auto"
     >
-      <div className="relative w-full max-w-4xl rounded-2xl border-2 border-[#6E6E6E] bg-[#222222] shadow-[0_24px_80px_rgba(0,0,0,0.9)] p-4 sm:p-6 space-y-5 my-auto overflow-hidden">
-        {/* Stage 1: Mechanical Omnitrix Arena Activation Rings & Expanding Energy Wave */}
+      <div
+        className={`relative w-full max-w-4xl rounded-2xl border-2 shadow-[0_24px_80px_rgba(0,0,0,0.9)] p-4 sm:p-6 space-y-5 my-auto overflow-hidden ${
+          isPoke
+            ? 'border-slate-400/70 bg-gradient-to-b from-[#172033] via-[#11192B] to-[#0D1422]'
+            : 'border-[#6E6E6E] bg-[#222222]'
+        }`}
+      >
+        {/* Arena Activation Rings */}
         <motion.div
           aria-hidden="true"
           initial={{ scale: 0.65, opacity: 0 }}
@@ -324,29 +316,32 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
           transition={{ duration: 0.55, ease: 'easeOut' }}
           className="pointer-events-none absolute inset-0 flex items-center justify-center"
         >
-          <div className="w-[27rem] h-[27rem] rounded-full border-2 border-[#91FF16]/45 animate-omnitrix-spin" />
-          <div className="absolute w-[20rem] h-[20rem] rounded-full border border-dashed border-[#3BFF00]/45 animate-omnitrix-reverse" />
+          <div className={`w-[27rem] h-[27rem] rounded-full border-2 ${primaryRing} animate-omnitrix-spin`} />
+          <div className={`absolute w-[20rem] h-[20rem] rounded-full border border-dashed ${secondaryRing} animate-omnitrix-reverse`} />
           {stage === 'ARENA_ACTIVATION' && (
             <motion.div
               initial={{ scale: 0.25, opacity: 0.85 }}
               animate={{ scale: 1.85, opacity: 0 }}
               transition={{ duration: 1.1, ease: 'easeOut' }}
-              className="absolute w-52 h-52 rounded-full border-2 border-[#91FF16]"
+              className="absolute w-52 h-52 rounded-full border-2"
+              style={{ borderColor: accentHex }}
             />
           )}
         </motion.div>
 
         {/* Top Row: 4 Consistent Seat Hand Destinations */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#373737]">
+        <div
+          className={`relative z-10 flex flex-wrap items-center justify-between gap-3 pb-3 border-b ${
+            isPoke ? 'border-slate-700' : 'border-[#373737]'
+          }`}
+        >
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1 min-w-[260px]">
             {orderedSeats.map((seat) => {
               const isWinner = !round.was_tie && seat.id === round.winner_user_id;
               const arrivedHereCount = Object.entries(arrivedIds).filter(([uid, arrived]) => {
                 if (!arrived) return false;
-                const pc = playedMap.get(uid);
-                if (!pc) return false;
+                if (!playedMap.has(uid)) return false;
                 if (round.was_tie) return uid === seat.id;
-                if (pc.power_used === 'shield') return uid === seat.id;
                 return isWinner;
               }).length;
 
@@ -360,7 +355,11 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                   }}
                   className={`relative rounded-xl px-3 py-2 border-2 transition-all duration-300 ${
                     isWinner && showWinnerBanner
-                      ? 'border-[#91FF16] bg-[#373737] shadow-[0_0_20px_rgba(145,255,22,0.3)]'
+                      ? isPoke
+                        ? 'border-amber-400 bg-[#252D40] shadow-[0_0_20px_rgba(250,204,21,0.35)]'
+                        : 'border-[#91FF16] bg-[#373737] shadow-[0_0_20px_rgba(145,255,22,0.3)]'
+                      : isPoke
+                      ? 'border-slate-700 bg-[#0D1422]'
                       : 'border-[#373737] bg-[#181818]'
                   }`}
                 >
@@ -370,11 +369,15 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                       {seat.id === myPlayerId ? ' (You)' : ''}
                     </span>
                     {isWinner && showWinnerBanner && (
-                      <Crown className="w-3.5 h-3.5 text-[#91FF16] shrink-0" />
+                      <Crown
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isPoke ? 'text-amber-300' : 'text-[#91FF16]'
+                        }`}
+                      />
                     )}
                   </div>
                   <div className="mt-1 flex items-center justify-between text-[11px] font-mono">
-                    <span className="text-[#AAAAAA] font-bold">
+                    <span className={isPoke ? 'text-slate-300 font-bold' : 'text-[#AAAAAA] font-bold'}>
                       <AnimatedCounter
                         value={
                           showCollectedBadge
@@ -401,7 +404,9 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                       <motion.span
                         initial={{ opacity: 0, y: 4, scale: 0.85 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        className="text-[10px] font-black text-[#91FF16]"
+                        className={`text-[10px] font-black ${
+                          isPoke ? 'text-amber-300' : 'text-[#91FF16]'
+                        }`}
                       >
                         +{round.pot_size} CARDS
                       </motion.span>
@@ -412,12 +417,19 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
             })}
           </div>
 
-          {/* Tie Pot Ref (for legacy pot sweep if ever non-zero) */}
           <div
             ref={tiePotRef}
-            className="relative rounded-xl px-3.5 py-2 border-2 border-[#6E6E6E] bg-[#181818] text-center min-w-[92px]"
+            className={`relative rounded-xl px-3.5 py-2 border-2 text-center min-w-[92px] ${
+              isPoke
+                ? 'border-slate-500/70 bg-[#0D1422]'
+                : 'border-[#6E6E6E] bg-[#181818]'
+            }`}
           >
-            <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#91FF16]">
+            <div
+              className={`text-[10px] font-mono font-bold uppercase tracking-wider ${
+                isPoke ? 'text-amber-300' : 'text-[#91FF16]'
+              }`}
+            >
               ROUND
             </div>
             <div className="font-mono text-base font-black text-white">
@@ -437,7 +449,11 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                     opacity: [1, 1, 0],
                   }}
                   transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
-                  className="pointer-events-none absolute inset-0 z-50 rounded-xl bg-[#91FF16] border border-[#3BFF00] flex items-center justify-center text-xs font-black text-[#181818]"
+                  className="pointer-events-none absolute inset-0 z-50 rounded-xl flex items-center justify-center text-xs font-black"
+                  style={{
+                    backgroundColor: accentHex,
+                    color: '#111827',
+                  }}
                 >
                   POT ({prevTiePotCount})
                 </motion.div>
@@ -445,7 +461,7 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
           </div>
         </div>
 
-        {/* Stage 1 Core Illumination OR Stage 5 Winner/Tie Banner */}
+        {/* Center Status / Winner Banner */}
         <div className="relative z-10 text-center space-y-2 min-h-[78px] flex flex-col items-center justify-center">
           {stage === 'ARENA_ACTIVATION' ? (
             <motion.div
@@ -454,11 +470,15 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
               transition={{ duration: 0.4 }}
               className="flex flex-col items-center gap-2"
             >
-              <OmnitrixCore size="md" active />
-              <div className="text-xl sm:text-2xl font-black tracking-[0.22em] text-[#91FF16] uppercase">
+              {isPoke ? <PokeballCore size="md" active /> : <OmnitrixCore size="md" active />}
+              <div
+                className={`text-xl sm:text-2xl font-black tracking-[0.22em] uppercase ${
+                  isPoke ? 'text-amber-300' : 'text-[#91FF16]'
+                }`}
+              >
                 ROUND {round.round_number}
               </div>
-              <div className="text-[11px] font-mono uppercase tracking-widest text-[#AAAAAA]">
+              <div className="text-[11px] font-mono uppercase tracking-widest text-slate-300">
                 Activating Battle Arena • Stat: {statLabel}
                 {compareLowest ? ' (Lowest Wins)' : ''}
               </div>
@@ -469,7 +489,7 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                 initial={{ opacity: 0, scale: 0.92 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.35 }}
-                className="px-5 py-2.5 rounded-xl bg-[#373737] border-2 border-[#AAAAAA]"
+                className="px-5 py-2.5 rounded-xl bg-slate-700/70 border-2 border-slate-300/70"
               >
                 <span className="text-lg sm:text-xl font-black tracking-wide text-white uppercase">
                   TIE ROUND! CARDS RETURN TO OWNERS
@@ -480,13 +500,21 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.38 }}
-                className="relative px-6 py-2.5 rounded-xl bg-[#181818] border-2 border-[#91FF16] shadow-[0_0_32px_rgba(145,255,22,0.35)]"
+                className={`relative px-6 py-2.5 rounded-xl border-2 ${
+                  isPoke
+                    ? 'bg-[#0D1422] border-amber-400 shadow-[0_0_32px_rgba(250,204,21,0.35)]'
+                    : 'bg-[#181818] border-[#91FF16] shadow-[0_0_32px_rgba(145,255,22,0.35)]'
+                }`}
               >
-                <div className="text-lg sm:text-2xl font-black tracking-tight text-[#91FF16] uppercase">
+                <div
+                  className={`text-lg sm:text-2xl font-black tracking-tight uppercase ${
+                    isPoke ? 'text-amber-300' : 'text-[#91FF16]'
+                  }`}
+                >
                   {winnerPlayer?.name ?? 'Winner'} WINS THE ROUND!
                 </div>
                 {winnerPlay && (
-                  <div className="text-xs font-mono font-bold text-[#AAAAAA] mt-0.5">
+                  <div className="text-xs font-mono font-bold text-slate-300 mt-0.5">
                     {winnerPlay.card_name} • {statLabel}{' '}
                     {formatStatVal(winnerPlay.effective_value)}
                     {collectedFromOthersCount > 0 &&
@@ -499,21 +527,31 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
             )
           ) : (
             <div className="space-y-1">
-              <div className="flex items-center justify-center gap-2 text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#AAAAAA]">
+              <div className="flex items-center justify-center gap-2 text-xs font-mono font-bold uppercase tracking-[0.2em] text-slate-300">
                 <span>Round {round.round_number}</span>
                 <span>•</span>
-                <span className="text-[#91FF16]">{statLabel}</span>
+                <span className={isPoke ? 'text-amber-300' : 'text-[#91FF16]'}>{statLabel}</span>
                 {compareLowest && (
-                  <span className="px-2 py-0.5 rounded bg-[#373737] border border-[#91FF16]/60 text-[#91FF16]">
+                  <span
+                    className={`px-2 py-0.5 rounded border ${
+                      isPoke
+                        ? 'bg-red-950/60 border-amber-400/60 text-amber-300'
+                        : 'bg-[#373737] border-[#91FF16]/60 text-[#91FF16]'
+                    }`}
+                  >
                     LOWEST WINS
                   </span>
                 )}
               </div>
               <div className="text-sm font-semibold text-white">
                 {stage === 'CARD_LAUNCH'
-                  ? 'Launching DNA cards into the arena...'
+                  ? isPoke
+                    ? 'Launching Pokémon cards into the stadium...'
+                    : 'Launching DNA cards into the arena...'
                   : stage === 'CARD_REVEAL'
-                  ? 'Revealing alien cards...'
+                  ? isPoke
+                    ? 'Revealing Pokémon cards...'
+                    : 'Revealing alien cards...'
                   : `Comparing ${statLabel} stats...`}
               </div>
             </div>
@@ -528,17 +566,15 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
               return (
                 <div
                   key={seat.id}
-                  className="rounded-xl border border-dashed border-[#373737] bg-[#181818]/60 p-3 flex flex-col items-center justify-center min-h-[230px] text-center"
+                  className="rounded-xl border border-dashed border-slate-600/70 bg-black/25 p-3 flex flex-col items-center justify-center min-h-[230px] text-center"
                 >
-                  <div className="text-xs font-bold text-[#AAAAAA] mb-1">
-                    {seat.name}
-                  </div>
-                  <div className="text-[11px] text-[#6E6E6E]">0 Cards (Out)</div>
+                  <div className="text-xs font-bold text-slate-300 mb-1">{seat.name}</div>
+                  <div className="text-[11px] text-slate-500">0 Cards (Out)</div>
                 </div>
               );
             }
 
-            const alien = ALIEN_MAP.get(pc.card_id);
+            const card = getDeckCard(deckType, pc.card_id);
             const playIndex = round.played_cards.findIndex(
               (x) => x.user_id === pc.user_id
             );
@@ -551,7 +587,6 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
             const isTiedCard = round.was_tie && pc.effective_value === bestValue;
             const isLoser =
               (!round.was_tie && !isWinner) || (round.was_tie && !isTiedCard);
-            const isShielded = pc.power_used === 'shield' && !isWinner;
 
             const travelIndex = travelingList.findIndex(
               (t) => t.user_id === pc.user_id
@@ -629,25 +664,27 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                   transition={transitionProps}
                   className={`relative w-full rounded-xl p-2.5 border-2 transition-colors duration-300 ${
                     isWinner && showWinnerBanner
-                      ? 'z-30 border-[#91FF16] bg-[#373737] shadow-[0_0_34px_rgba(145,255,22,0.42)]'
+                      ? isPoke
+                        ? 'z-30 border-amber-400 bg-[#232D44] shadow-[0_0_34px_rgba(250,204,21,0.4)]'
+                        : 'z-30 border-[#91FF16] bg-[#373737] shadow-[0_0_34px_rgba(145,255,22,0.42)]'
                       : isTiedCard && showWinnerBanner
-                      ? 'z-20 border-[#AAAAAA] bg-[#2D2D2D]'
-                      : isShielded && showWinnerBanner
-                      ? 'z-20 border-[#91FF16] bg-[#222222]'
+                      ? 'z-20 border-slate-300 bg-slate-700/70'
                       : isFlipped
-                      ? 'z-10 border-[#91FF16]/55 bg-[#181818]'
-                      : 'z-10 border-[#6E6E6E] bg-[#181818]'
+                      ? isPoke
+                        ? 'z-10 border-slate-400/70 bg-[#101827]'
+                        : 'z-10 border-[#91FF16]/55 bg-[#181818]'
+                      : 'z-10 border-slate-600 bg-[#101827]'
                   }`}
                 >
-                  {/* Stage 5: Winner Spotlight & Expanding Ring */}
                   {isWinner && showWinnerBanner && (
                     <>
                       <div
                         aria-hidden="true"
                         className="pointer-events-none absolute -inset-3 -z-10 rounded-2xl"
                         style={{
-                          background:
-                            'radial-gradient(circle, rgba(145,255,22,0.3) 0%, transparent 72%)',
+                          background: isPoke
+                            ? 'radial-gradient(circle, rgba(250,204,21,0.32) 0%, transparent 72%)'
+                            : 'radial-gradient(circle, rgba(145,255,22,0.3) 0%, transparent 72%)',
                         }}
                       />
                       <motion.div
@@ -655,28 +692,26 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                         initial={{ scale: 0.6, opacity: 0.9 }}
                         animate={{ scale: 1.5, opacity: 0 }}
                         transition={{ duration: 0.9, ease: 'easeOut' }}
-                        className="pointer-events-none absolute inset-0 rounded-xl border-2 border-[#91FF16]"
+                        className="pointer-events-none absolute inset-0 rounded-xl border-2"
+                        style={{ borderColor: accentHex }}
                       />
                     </>
                   )}
 
                   {isWinner && showWinnerBanner && (
-                    <div className="mb-1.5 text-center py-0.5 rounded bg-[#91FF16] text-[#181818] font-black text-[10px] tracking-widest uppercase">
+                    <div
+                      className="mb-1.5 text-center py-0.5 rounded font-black text-[10px] tracking-widest uppercase"
+                      style={{ backgroundColor: accentHex, color: '#111827' }}
+                    >
                       WINNER
                     </div>
                   )}
-                  {isShielded && showWinnerBanner && (
-                    <div className="mb-1.5 flex items-center justify-center gap-1 py-0.5 rounded bg-[#373737] border border-[#91FF16] text-[#91FF16] font-black text-[10px] tracking-wider uppercase">
-                      <Shield className="w-3 h-3" /> SHIELDED
-                    </div>
-                  )}
                   {isTiedCard && showWinnerBanner && (
-                    <div className="mb-1.5 text-center py-0.5 rounded bg-[#AAAAAA] text-[#181818] font-black text-[10px] tracking-widest uppercase">
+                    <div className="mb-1.5 text-center py-0.5 rounded bg-slate-300 text-slate-900 font-black text-[10px] tracking-widest uppercase">
                       TIED
                     </div>
                   )}
 
-                  {/* Stage 3: 3D Flip Reveal */}
                   <div style={{ perspective: '900px' }}>
                     <motion.div
                       initial={{ rotateY: 180 }}
@@ -686,20 +721,21 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                       className="relative"
                     >
                       {!isFlipped ? (
-                        <div className="h-36 sm:h-40 rounded-lg bg-[#222222] border border-[#6E6E6E] flex flex-col items-center justify-center">
-                          <div className="w-10 h-10 rounded-full border-2 border-[#91FF16]/70 flex items-center justify-center font-black text-xs text-[#91FF16]">
-                            KS
-                          </div>
-                          <span className="text-[10px] text-[#AAAAAA] mt-1.5 font-mono">
-                            SEALED
-                          </span>
+                        <div className="h-36 sm:h-40">
+                          <KsCardBack deckType={deckType} size="lg" sealedLabel />
                         </div>
                       ) : (
                         <div className="space-y-2">
-                          <div className="h-28 sm:h-32 rounded-lg bg-[#141414] border border-[#373737] flex items-center justify-center p-1.5 overflow-hidden">
-                            {alien && (
+                          <div
+                            className={`h-28 sm:h-32 rounded-lg border flex items-center justify-center p-1.5 overflow-hidden ${
+                              isPoke
+                                ? 'bg-[#0B1220] border-slate-600'
+                                : 'bg-[#141414] border-[#373737]'
+                            }`}
+                          >
+                            {card && (
                               <img
-                                src={encodeURI(alien.image)}
+                                src={encodeURI(card.image)}
                                 alt={pc.card_name}
                                 loading="eager"
                                 decoding="async"
@@ -715,30 +751,26 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                     </motion.div>
                   </div>
 
-                  {/* Stage 4: Stat Comparison Bar & Value */}
                   <div
-                    className={`mt-2 pt-2 border-t border-[#373737] space-y-1.5 transition-opacity duration-300 ${
+                    className={`mt-2 pt-2 border-t border-slate-700/70 space-y-1.5 transition-opacity duration-300 ${
                       showStats ? 'opacity-100' : 'opacity-0'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#AAAAAA]">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
                         {statLabel}
-                        {pc.power_used === 'double' && (
-                          <span className="ml-1 text-[#91FF16]">×2</span>
-                        )}
                       </span>
                       <span
                         className={`font-mono text-base font-black ${
                           isWinner && showWinnerBanner
-                            ? 'text-[#91FF16]'
-                            : isTiedCard && showWinnerBanner
-                            ? 'text-white'
-                            : 'text-[#F0F0F0]'
+                            ? isPoke
+                              ? 'text-amber-300'
+                              : 'text-[#91FF16]'
+                            : 'text-white'
                         }`}
                       >
                         {showStats ? (
-                          isLowerWinsStat ? (
+                          isLowerWinsStat(deckType, round.stat_chosen) ? (
                             formatStatVal(pc.effective_value)
                           ) : (
                             <AnimatedCounter value={pc.effective_value} durationMs={450} />
@@ -749,7 +781,7 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                       </span>
                     </div>
 
-                    <div className="w-full h-1.5 rounded-full bg-[#111312] overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-[#090E18] overflow-hidden">
                       <motion.div
                         initial={{ width: 0 }}
                         animate={{
@@ -758,7 +790,11 @@ export const RoundClashOverlay: React.FC<RoundClashOverlayProps> = ({
                             : '0%',
                         }}
                         transition={{ duration: 0.48, ease: 'easeOut' }}
-                        className="h-full rounded-full bg-gradient-to-r from-[#3BFF00] to-[#91FF16]"
+                        className={`h-full rounded-full ${
+                          isPoke
+                            ? 'bg-gradient-to-r from-[#22C55E] via-[#84CC16] to-[#FACC15]'
+                            : 'bg-gradient-to-r from-[#3BFF00] to-[#91FF16]'
+                        }`}
                       />
                     </div>
                   </div>

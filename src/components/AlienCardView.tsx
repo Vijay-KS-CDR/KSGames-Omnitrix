@@ -2,17 +2,15 @@ import React, { memo, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Zap, Gauge, Brain, Timer, Award } from 'lucide-react';
 import type { AlienCard } from '../data/aliens';
-import type { PowerCardType, StatKey } from '../types/game';
+import type { Ben10StatKey } from '../types/game';
 import { AnimatedCounter } from './AnimatedCounter';
 
 interface AlienCardViewProps {
   alien: AlienCard;
   selectable?: boolean;
   disabled?: boolean;
-  highlightedStat?: StatKey | null;
-  doubleActive?: boolean;
-  armedPowerCard?: PowerCardType | null;
-  onSelectStat?: (stat: StatKey) => void;
+  highlightedStat?: Ben10StatKey | null;
+  onSelectStat?: (stat: Ben10StatKey) => void;
   compact?: boolean;
   lazyImage?: boolean;
   deckCount?: number;
@@ -24,8 +22,6 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
     selectable = false,
     disabled = false,
     highlightedStat = null,
-    doubleActive = false,
-    armedPowerCard = null,
     onSelectStat,
     compact = false,
     lazyImage = false,
@@ -33,7 +29,7 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
   }) => {
     const [imgFailed, setImgFailed] = useState(false);
     const [retryCount, setRetryCount] = useState(0);
-    const [chargingStat, setChargingStat] = useState<StatKey | null>(null);
+    const [chargingStat, setChargingStat] = useState<Ben10StatKey | null>(null);
     const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
     const chargeTimerRef = useRef<number | null>(null);
 
@@ -62,7 +58,7 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
       setTilt({ rx: 0, ry: 0 });
     };
 
-    const handleStatClick = (stat: StatKey) => {
+    const handleStatClick = (stat: Ben10StatKey) => {
       if (!selectable || disabled || chargingStat) return;
       setChargingStat(stat);
       chargeTimerRef.current = window.setTimeout(() => {
@@ -72,7 +68,7 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
     };
 
     const stats: {
-      key: StatKey;
+      key: Ben10StatKey;
       label: string;
       value: number;
       barPercent: number;
@@ -85,7 +81,7 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
         label: 'POWER',
         value: alien.power,
         barPercent: Math.min(100, alien.power),
-        displayText: String(doubleActive ? alien.power * 2 : alien.power),
+        displayText: String(alien.power),
         icon: <Zap className="w-3.5 h-3.5 text-[#91FF16]" />,
       },
       {
@@ -93,7 +89,7 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
         label: 'SPEED',
         value: alien.speed,
         barPercent: Math.min(100, alien.speed),
-        displayText: String(doubleActive ? alien.speed * 2 : alien.speed),
+        displayText: String(alien.speed),
         icon: <Gauge className="w-3.5 h-3.5 text-[#91FF16]" />,
       },
       {
@@ -101,7 +97,7 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
         label: 'BRAIN',
         value: alien.brain,
         barPercent: Math.min(100, alien.brain),
-        displayText: String(doubleActive ? alien.brain * 2 : alien.brain),
+        displayText: String(alien.brain),
         icon: <Brain className="w-3.5 h-3.5 text-[#91FF16]" />,
       },
       {
@@ -124,11 +120,10 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
       },
     ];
 
-    const outerGlow = armedPowerCard || selectable ? 'omni-glow-active' : 'omni-glow-subtle';
-    const outerBorder =
-      armedPowerCard || selectable
-        ? 'bg-gradient-to-b from-[#91FF16] via-[#6E6E6E] to-[#91FF16]/70'
-        : 'bg-gradient-to-b from-[#AAAAAA]/70 via-[#6E6E6E]/60 to-[#373737]';
+    const outerGlow = selectable ? 'omni-glow-active' : 'omni-glow-subtle';
+    const outerBorder = selectable
+      ? 'bg-gradient-to-b from-[#91FF16] via-[#6E6E6E] to-[#91FF16]/70'
+      : 'bg-gradient-to-b from-[#AAAAAA]/70 via-[#6E6E6E]/60 to-[#373737]';
 
     return (
       <div
@@ -141,7 +136,6 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
             : `perspective(950px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
         }}
       >
-        {/* Top Tab Header matching reference screenshot */}
         {deckCount !== undefined && !compact && (
           <div className="flex items-end justify-between px-3">
             <div className="omni-chamfer-sm bg-[#2A2D2B] border-t border-x border-[#6E6E6E] px-4 py-1 text-[11px] font-black uppercase tracking-[0.14em] text-white">
@@ -159,17 +153,6 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
               compact ? 'p-3' : 'p-4'
             }`}
           >
-            {/* Armed Power Card Readout */}
-            {armedPowerCard && (
-              <div className="mb-2.5 text-center py-1 rounded bg-[#91FF16] text-[#141615] font-black text-[10px] tracking-[0.16em] uppercase shadow-[0_0_14px_rgba(145,255,22,0.45)]">
-                {armedPowerCard === 'double'
-                  ? 'DNA SURGE • 2× STAT'
-                  : armedPowerCard === 'switch'
-                  ? 'INVERT • LOWEST WINS'
-                  : 'ARMOR SHIELD • PROTECTED'}
-              </div>
-            )}
-
             {/* Card Title Row: DNA-XX | ALIEN NAME | 150 */}
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#373737]">
               <span className="font-mono text-xs font-bold text-[#AAAAAA]">
@@ -198,7 +181,6 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
                   'radial-gradient(circle at 50% 52%, rgba(145, 255, 22, 0.24) 0%, rgba(59, 255, 0, 0.08) 38%, #111412 78%)',
               }}
             >
-              {/* Concentric Green Circular Holographic Rings */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 flex items-center justify-center"
@@ -295,15 +277,7 @@ export const AlienCardView: React.FC<AlienCardViewProps> = memo(
                       {s.lowerWins ? (
                         s.displayText
                       ) : (
-                        <>
-                          <AnimatedCounter
-                            value={doubleActive ? s.value * 2 : s.value}
-                            durationMs={260}
-                          />
-                          {doubleActive && (
-                            <span className="ml-0.5 text-[9px] text-[#91FF16]">2×</span>
-                          )}
-                        </>
+                        <AnimatedCounter value={s.value} durationMs={260} />
                       )}
                     </span>
                   </motion.button>

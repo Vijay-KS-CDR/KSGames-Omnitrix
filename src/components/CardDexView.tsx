@@ -1,49 +1,134 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { ALIEN_CARDS } from '../data/aliens';
+import { POKEMON_CARDS } from '../data/pokemon';
+import { DECK_REGISTRY } from '../data/decks';
+import type { DeckType } from '../types/game';
 import { AlienCardView } from './AlienCardView';
+import { PokemonCardView } from './PokemonCardView';
 
-export const CardDexView: React.FC = () => {
+interface CardDexViewProps {
+  initialDeck?: DeckType;
+  onDeckChange?: (deck: DeckType) => void;
+}
+
+export const CardDexView: React.FC<CardDexViewProps> = ({
+  initialDeck = 'pokemon',
+  onDeckChange,
+}) => {
+  const [deck, setDeck] = useState<DeckType>(initialDeck);
   const [query, setQuery] = useState('');
 
-  const filtered = useMemo(() => {
+  const switchDeck = (next: DeckType) => {
+    setDeck(next);
+    setQuery('');
+    onDeckChange?.(next);
+  };
+
+  const filteredAliens = useMemo(() => {
+    if (deck !== 'ben10') return [];
     const q = query.trim().toLowerCase();
     if (!q) return ALIEN_CARDS;
     return ALIEN_CARDS.filter(
       (c) => c.name.toLowerCase().includes(q) || String(c.id) === q
     );
-  }, [query]);
+  }, [deck, query]);
+
+  const filteredPokemon = useMemo(() => {
+    if (deck !== 'pokemon') return [];
+    const q = query.trim().toLowerCase();
+    if (!q) return POKEMON_CARDS;
+    return POKEMON_CARDS.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        String(c.dex) === q ||
+        String(c.id) === q
+    );
+  }, [deck, query]);
+
+  const isPoke = deck === 'pokemon';
+  const count = isPoke ? filteredPokemon.length : filteredAliens.length;
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#373737]">
+      <div
+        className={`flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b ${
+          isPoke ? 'border-slate-700' : 'border-[#373737]'
+        }`}
+      >
         <div>
-          <div className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-[#91FF16]">
-            Omnitrix DNA Archive
+          <div
+            className={`text-[10px] font-mono font-bold uppercase tracking-[0.2em] ${
+              isPoke ? 'text-amber-300' : 'text-[#91FF16]'
+            }`}
+          >
+            {isPoke ? 'Pokédex Battle Archive' : 'Omnitrix DNA Archive'}
           </div>
           <h2 className="text-lg font-black text-white tracking-tight uppercase">
-            60 Alien Deck ({filtered.length})
+            {isPoke ? `60 Pokémon Deck (${count})` : `60 Alien Deck (${count})`}
           </h2>
         </div>
-        <div className="relative">
-          <Search className="w-4 h-4 text-[#91FF16] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search DNA or #..."
-            className="w-full sm:w-60 pl-9 pr-3 py-2 rounded-lg bg-[#222222] border border-[#6E6E6E] text-xs text-white placeholder-[#6E6E6E] font-semibold focus:outline-none focus:border-[#91FF16] transition"
-          />
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Scalable Deck Switcher */}
+          <div className="flex flex-wrap gap-1 rounded-lg bg-[#0A0E16] border border-slate-700 p-0.5">
+            {DECK_REGISTRY.map((item) => {
+              const active = deck === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => switchDeck(item.id)}
+                  className={`px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider cursor-pointer transition ${
+                    active
+                      ? item.id === 'pokemon'
+                        ? 'bg-gradient-to-r from-[#DC2626] to-[#F59E0B] text-white'
+                        : item.id === 'ben10'
+                        ? 'bg-[#91FF16] text-[#141615]'
+                        : 'bg-slate-100 text-slate-950'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {item.name} ({item.cardCount})
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative">
+            <Search
+              className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${
+                isPoke ? 'text-amber-300' : 'text-[#91FF16]'
+              }`}
+            />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={isPoke ? 'Search Pokémon or dex #...' : 'Search DNA or #...'}
+              className={`w-full sm:w-56 pl-9 pr-3 py-2 rounded-lg text-xs text-white font-semibold focus:outline-none transition ${
+                isPoke
+                  ? 'bg-[#0F172A] border border-slate-600 placeholder-slate-500 focus:border-amber-300'
+                  : 'bg-[#222222] border border-[#6E6E6E] placeholder-[#6E6E6E] focus:border-[#91FF16]'
+              }`}
+            />
+          </div>
         </div>
       </div>
 
-      {filtered.length === 0 ? (
-        <div className="rounded-xl bg-[#222222] border border-[#373737] p-10 text-center text-xs text-[#AAAAAA]">
-          No DNA records matched &ldquo;{query}&rdquo;.
+      {count === 0 ? (
+        <div className="rounded-xl bg-black/30 border border-slate-700 p-10 text-center text-xs text-slate-400">
+          No {isPoke ? 'Pokémon' : 'DNA'} records matched &ldquo;{query}&rdquo;.
+        </div>
+      ) : isPoke ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {filteredPokemon.map((pokemon) => (
+            <PokemonCardView key={pokemon.id} pokemon={pokemon} compact lazyImage />
+          ))}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {filtered.map((alien) => (
+          {filteredAliens.map((alien) => (
             <AlienCardView key={alien.id} alien={alien} compact lazyImage />
           ))}
         </div>
