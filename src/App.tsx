@@ -439,13 +439,20 @@ export function App() {
         <footer
           className={`border-t py-4 text-center text-xs tracking-wide ${isPoke
             ? 'border-slate-700/80 bg-[#0B1222] text-slate-400'
-            : 'border-[#2B313C] bg-[#0F141D] text-slate-500'
+            : isMarvel
+              ? 'border-[#1E293B] bg-[#080D18] text-slate-400'
+              : 'border-[#2B313C] bg-[#0F141D] text-slate-500'
             }`}
         >
-          developed by{' '}
-          <span className={isPoke ? 'text-[#FACC15] font-bold' : isBen10 ? 'text-[#91FF16] font-bold' : 'text-amber-300 font-bold'}>
-            xytrix
-          </span>
+          Developed by{' '}
+          <a
+            href="https://github.com/Vijay-KS-CDR"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`font-bold hover:underline transition ${isPoke ? 'text-[#FACC15]' : isMarvel ? 'text-[#38BDF8]' : isBen10 ? 'text-[#91FF16]' : 'text-amber-300'}`}
+          >
+            Xytrix
+          </a>
         </footer>
       </div>
     </MotionConfig>
