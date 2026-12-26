@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type ArenaTheme = 'lobby' | 'ben10' | 'pokemon';
+export type ArenaTheme = 'lobby' | 'ben10' | 'pokemon' | 'marvel';
 
 interface CosmicBackdropProps {
   theme?: ArenaTheme;
@@ -68,6 +68,33 @@ export const CosmicBackdrop: React.FC<CosmicBackdropProps> = ({ theme = 'lobby' 
         <PokeballWatermark className="w-64 h-64 text-red-400/[0.07] absolute -right-14 top-32 rotate-12" />
         <PokeballWatermark className="w-44 h-44 text-amber-300/[0.05] absolute left-1/3 -top-12 rotate-6" />
         <PokeballWatermark className="w-80 h-80 text-slate-300/[0.045] absolute right-20 -bottom-24 -rotate-12" />
+      </div>
+    );
+  }
+
+  if (theme === 'marvel') {
+    return (
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 -z-10 pointer-events-none overflow-hidden bg-[#070B14]"
+      >
+        <div
+          className="absolute inset-0 opacity-45"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(56, 189, 248, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(220, 38, 38, 0.05) 1px, transparent 1px)',
+            backgroundSize: '44px 44px',
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 76% 44% at 50% 0%, rgba(56, 189, 248, 0.16) 0%, rgba(220, 38, 38, 0.12) 40%, transparent 72%), radial-gradient(ellipse 64% 40% at 50% 100%, rgba(220, 38, 38, 0.18) 0%, transparent 70%)',
+          }}
+        />
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[640px] h-[640px] rounded-full border border-[#38BDF8]/10" />
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] rounded-full border border-dashed border-[#DC2626]/15" />
       </div>
     );
   }

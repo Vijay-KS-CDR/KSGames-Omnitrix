@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import { Server } from 'socket.io';
 import { CARDS, CARD_MAP } from './cards.js';
 import { POKEMON_CARDS, POKEMON_CARD_MAP } from './pokemonCards.js';
+import { MARVEL_CARDS, MARVEL_CARD_MAP } from './marvelCards.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -43,10 +44,22 @@ const DECK_CONFIGS = {
       return card.total + rankScore;
     },
   },
+  marvel: {
+    cards: MARVEL_CARDS,
+    map: MARVEL_CARD_MAP,
+    stats: ['power', 'strength', 'speed', 'durability', 'intelligence', 'combat', 'rank'],
+    lowerWinsStats: new Set(['rank']),
+    strengthScore: (card) => {
+      const rankScore = ((MARVEL_CARDS.length + 1 - card.rank) / MARVEL_CARDS.length) * 100;
+      return card.total + rankScore;
+    },
+  },
 };
 
 function getDeckConfig(deckType) {
-  return deckType === 'pokemon' ? DECK_CONFIGS.pokemon : DECK_CONFIGS.ben10;
+  if (deckType === 'pokemon') return DECK_CONFIGS.pokemon;
+  if (deckType === 'marvel') return DECK_CONFIGS.marvel;
+  return DECK_CONFIGS.ben10;
 }
 
 function hashPassword(password) {
@@ -106,7 +119,7 @@ function generateRoomId() {
 function createRoomState(roomId, deckType = 'ben10', passwordData = null) {
   return {
     roomId,
-    deckType: deckType === 'pokemon' ? 'pokemon' : 'ben10',
+    deckType: deckType === 'pokemon' ? 'pokemon' : deckType === 'marvel' ? 'marvel' : 'ben10',
     hasPassword: Boolean(passwordData),
     passwordSalt: passwordData?.salt ?? null,
     passwordHash: passwordData?.hash ?? null,
@@ -508,7 +521,14 @@ io.on('connection', (socket) => {
 
   socket.on('create_room', (payload, callback) => {
     const rawName = typeof payload?.name === 'string' ? payload.name.trim() : '';
-    const rawDeckType = payload?.deckType === 'pokemon' ? 'pokemon' : payload?.deckType === 'ben10' ? 'ben10' : null;
+    const rawDeckType =
+      payload?.deckType === 'pokemon'
+        ? 'pokemon'
+        : payload?.deckType === 'marvel'
+          ? 'marvel'
+          : payload?.deckType === 'ben10'
+            ? 'ben10'
+            : null;
     const rawPassword = typeof payload?.password === 'string' ? payload.password.trim() : '';
 
     if (!rawName || rawName.length > 20) {

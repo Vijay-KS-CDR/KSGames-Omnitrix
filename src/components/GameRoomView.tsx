@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { ALIEN_MAP } from '../data/aliens';
 import { POKEMON_MAP } from '../data/pokemon';
+import { MARVEL_MAP } from '../data/marvel';
 import {
   formatStatLabel,
   formatStatValue,
@@ -32,9 +33,11 @@ import {
 import type { GameState, StatKey } from '../types/game';
 import { AlienCardView } from './AlienCardView';
 import { PokemonCardView } from './PokemonCardView';
+import { MarvelCardView } from './MarvelCardView';
 import { AnimatedCounter } from './AnimatedCounter';
 import { OmnitrixCore } from './OmnitrixCore';
 import { PokeballCore } from './PokeballCore';
+import { MarvelCore } from './MarvelCore';
 import { RoundClashOverlay, type ClashSnapshot } from './RoundClashOverlay';
 import { ShuffleAndDealOverlay } from './ShuffleAndDealOverlay';
 import { WinnerCelebration } from './WinnerCelebration';
@@ -101,6 +104,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
   onStartGame,
 }) => {
   const isPoke = gameState.deckType === 'pokemon';
+  const isMarvel = gameState.deckType === 'marvel';
   const [secondsLeft, setSecondsLeft] = useState<number>(900);
   const [turnSecondsLeft, setTurnSecondsLeft] = useState<number>(30);
   const [lobbyWaitSecondsLeft, setLobbyWaitSecondsLeft] = useState<number>(30);
@@ -219,12 +223,16 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
   const topCardId = hand[0] ?? null;
 
   const topAlienCard = useMemo(
-    () => (!isPoke && topCardId !== null ? ALIEN_MAP.get(topCardId) ?? null : null),
-    [isPoke, topCardId]
+    () => (!isPoke && !isMarvel && topCardId !== null ? ALIEN_MAP.get(topCardId) ?? null : null),
+    [isPoke, isMarvel, topCardId]
   );
   const topPokemonCard = useMemo(
     () => (isPoke && topCardId !== null ? POKEMON_MAP.get(topCardId) ?? null : null),
     [isPoke, topCardId]
+  );
+  const topMarvelCard = useMemo(
+    () => (isMarvel && topCardId !== null ? MARVEL_MAP.get(topCardId) ?? null : null),
+    [isMarvel, topCardId]
   );
 
   const isMyTurn =
@@ -537,6 +545,13 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                       <div className="absolute w-28 h-28 rounded-full bg-red-600/20 blur-xl" />
                       <PokeballCore size="lg" active={players.length === gameState.maxPlayers} />
                     </div>
+                  ) : isMarvel ? (
+                    <div className="relative flex items-center justify-center">
+                      <div className="absolute w-52 h-52 rounded-full border-2 border-sky-400/35 animate-omnitrix-spin" />
+                      <div className="absolute w-40 h-40 rounded-full border border-dashed border-red-500/45 animate-omnitrix-reverse" />
+                      <div className="absolute w-28 h-28 rounded-full bg-sky-500/20 blur-xl" />
+                      <MarvelCore size="lg" active={players.length === gameState.maxPlayers} />
+                    </div>
                   ) : (
                     <OmnitrixCore size="lg" active={players.length === gameState.maxPlayers} />
                   )}
@@ -809,7 +824,23 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                       onSelectStat={onPickStat}
                     />
                   </motion.div>
-                ) : !isPoke && topAlienCard ? (
+                ) : isMarvel && topMarvelCard ? (
+                  <motion.div
+                    key={`mvl-${topMarvelCard.id}-${hand.length}`}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.22, ease: 'easeOut' }}
+                  >
+                    <MarvelCardView
+                      hero={topMarvelCard}
+                      selectable={isMyTurn}
+                      disabled={actionBusy}
+                      deckCount={hand.length}
+                      onSelectStat={onPickStat}
+                    />
+                  </motion.div>
+                ) : !isPoke && !isMarvel && topAlienCard ? (
                   <motion.div
                     key={`b10-${topAlienCard.id}-${hand.length}`}
                     initial={{ opacity: 0, y: 10 }}
@@ -1191,6 +1222,21 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                                   S{card.speed}
                                 </div>
                                 <div className="rounded bg-black/30 py-1 text-amber-300">
+                                  #{card.rank}
+                                </div>
+                              </div>
+                            ) : 'intelligence' in card ? (
+                              <div className="grid grid-cols-4 gap-1 text-[9px] font-mono font-bold text-center">
+                                <div className="rounded bg-[#0A1324] py-1 text-[#FACC15]">
+                                  P{card.power}
+                                </div>
+                                <div className="rounded bg-[#0A1324] py-1 text-[#F97316]">
+                                  ST{card.strength}
+                                </div>
+                                <div className="rounded bg-[#0A1324] py-1 text-[#38BDF8]">
+                                  SP{card.speed}
+                                </div>
+                                <div className="rounded bg-[#0A1324] py-1 text-[#38BDF8]">
                                   #{card.rank}
                                 </div>
                               </div>

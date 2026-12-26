@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Plus,
@@ -8,15 +8,15 @@ import {
   Unlock,
   Eye,
   EyeOff,
-  CheckCircle2,
   ShieldCheck,
-  Search,
   User,
   KeyRound,
   Layers,
   Clock,
   Sparkles,
   Swords,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { DECK_REGISTRY, getDeckMeta } from '../data/decks';
 import type { DeckType, RoomSummary } from '../types/game';
@@ -42,7 +42,6 @@ export const JoinView: React.FC<JoinViewProps> = ({
   const [mode, setMode] = useState<LobbyTab>('create');
   const [name, setName] = useState('');
   const [deckType, setDeckType] = useState<DeckType>(DECK_REGISTRY[0].id);
-  const [deckQuery, setDeckQuery] = useState('');
   const [isPrivate, setIsPrivate] = useState(false);
   const [createPassword, setCreatePassword] = useState('');
   const [showCreatePassword, setShowCreatePassword] = useState(false);
@@ -57,17 +56,12 @@ export const JoinView: React.FC<JoinViewProps> = ({
   const trimmedRoomId = roomId.trim().toUpperCase();
   const maxRoomsReached = rooms.length >= 3;
   const selectedDeck = getDeckMeta(deckType);
+  const cardsPerPlayer = Math.floor(selectedDeck.cardCount / 4);
+  const deckRailRef = useRef<HTMLDivElement | null>(null);
 
-  const visibleDecks = useMemo(() => {
-    const q = deckQuery.trim().toLowerCase();
-    if (!q) return DECK_REGISTRY;
-    return DECK_REGISTRY.filter(
-      (d) =>
-        d.name.toLowerCase().includes(q) ||
-        d.subtitle.toLowerCase().includes(q) ||
-        d.statsSummary.toLowerCase().includes(q)
-    );
-  }, [deckQuery]);
+  const scrollDeckRail = (dir: -1 | 1) => {
+    deckRailRef.current?.scrollBy({ left: dir * 180, behavior: 'smooth' });
+  };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -226,83 +220,82 @@ export const JoinView: React.FC<JoinViewProps> = ({
                   onSubmit={handleCreateSubmit}
                   className="space-y-5"
                 >
-                  {/* Visual Collector-Tile Deck Selector */}
-                  <div className="space-y-2.5">
+                  {/* Permanent 1-Row Horizontal Scrollable Deck Rail (Scales to any number of decks without pushing Create button) */}
+                  <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-[#D4C7A1]">
-                      <span>Choose Card Deck</span>
+                      <span>Choose Card Deck ({DECK_REGISTRY.length})</span>
                       <span className="text-[#D4AF37]">
-                        {selectedDeck.cardCount} Cards • 15 Each
+                        {selectedDeck.cardCount} Cards • {cardsPerPlayer} Each
                       </span>
                     </div>
 
-                    {DECK_REGISTRY.length > 4 && (
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={deckQuery}
-                          onChange={(e) => setDeckQuery(e.target.value)}
-                          placeholder="Search decks..."
-                          className="w-full rounded-lg bg-[#070B14] border border-slate-700 pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-300 transition"
-                        />
-                      </div>
-                    )}
+                    <div className="relative flex items-center gap-1.5">
+                      {DECK_REGISTRY.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => scrollDeckRail(-1)}
+                          aria-label="Scroll decks left"
+                          className="shrink-0 w-7 h-11 rounded-lg bg-[#0B0A08] border border-[#3D3522] hover:border-[#D4AF37] text-[#D4C7A1] flex items-center justify-center cursor-pointer transition"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                      )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-80 overflow-y-auto pr-0.5">
-                      {visibleDecks.map((deck) => {
-                        const isSelected = deck.id === deckType;
-                        return (
-                          <motion.button
-                            key={deck.id}
-                            type="button"
-                            whileHover={{ y: -2 }}
-                            whileTap={{ scale: 0.985 }}
-                            onClick={() => setDeckType(deck.id)}
-                            className={`group relative rounded-xl p-3 border-2 text-left transition-all cursor-pointer overflow-hidden ${
-                              isSelected
-                                ? deck.selectedCardClass
-                                : 'border-[#2D281D] bg-[#0B0A08] hover:border-[#8C7029]'
-                            }`}
-                          >
-                            {/* Decorative corner glow */}
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full blur-2xl opacity-35 transition-opacity group-hover:opacity-60"
-                              style={{ backgroundColor: deck.accentHex }}
-                            />
-                            <div className="relative flex items-center gap-3">
-                              <div className="w-16 h-16 rounded-xl bg-black/50 border border-white/10 flex items-center justify-center p-1.5 shrink-0 shadow-inner">
+                      <div
+                        ref={deckRailRef}
+                        className="flex-1 flex items-center gap-2 overflow-x-auto scroll-smooth pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                      >
+                        {DECK_REGISTRY.map((deck) => {
+                          const isSelected = deck.id === deckType;
+                          return (
+                            <button
+                              key={deck.id}
+                              type="button"
+                              onClick={() => setDeckType(deck.id)}
+                              className={`shrink-0 min-w-[138px] flex-1 rounded-xl px-2.5 py-2 border-2 text-left transition-all cursor-pointer flex items-center gap-2 ${
+                                isSelected
+                                  ? deck.selectedCardClass
+                                  : 'border-[#2D281D] bg-[#0B0A08] hover:border-[#8C7029]'
+                              }`}
+                            >
+                              <div className="w-8 h-8 rounded-lg bg-black/50 border border-white/10 flex items-center justify-center p-1 shrink-0">
                                 <img
                                   src={deck.previewImage}
-                                  alt={`${deck.name} deck preview`}
-                                  className="w-full h-full object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)] transition-transform duration-200 group-hover:scale-110"
+                                  alt={deck.name}
+                                  className="w-full h-full object-contain"
                                 />
                               </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="text-sm font-black uppercase text-white truncate">
-                                    {deck.name}
-                                  </span>
-                                  {isSelected && (
-                                    <CheckCircle2
-                                      className={`w-4 h-4 shrink-0 ${deck.selectedTextClass}`}
-                                    />
-                                  )}
+                              <div className="min-w-0">
+                                <div className="text-xs font-black uppercase text-white truncate leading-tight">
+                                  {deck.name}
                                 </div>
                                 <div
-                                  className={`text-[11px] font-mono font-bold mt-0.5 ${isSelected ? deck.selectedTextClass : 'text-slate-300'
-                                    }`}
+                                  className={`text-[10px] font-mono font-bold truncate ${
+                                    isSelected ? deck.selectedTextClass : 'text-slate-400'
+                                  }`}
                                 >
-                                  {deck.subtitle}
-                                </div>
-                                <div className="text-[10px] text-slate-400 mt-1 truncate">
-                                  {deck.statsSummary}
+                                  {deck.cardCount} cards
                                 </div>
                               </div>
-                            </div>
-                          </motion.button>
-                        );
-                      })}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {DECK_REGISTRY.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => scrollDeckRail(1)}
+                          aria-label="Scroll decks right"
+                          className="shrink-0 w-7 h-11 rounded-lg bg-[#0B0A08] border border-[#3D3522] hover:border-[#D4AF37] text-[#D4C7A1] flex items-center justify-center cursor-pointer transition"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="text-[10px] font-mono text-slate-400 truncate px-0.5">
+                      {selectedDeck.statsSummary}
                     </div>
                   </div>
 

@@ -1,4 +1,4 @@
-export type DeckType = 'ben10' | 'pokemon';
+export type DeckType = 'ben10' | 'pokemon' | 'marvel';
 
 export type Ben10StatKey = 'power' | 'speed' | 'brain' | 'transformTime' | 'rank';
 export type PokemonStatKey =
@@ -9,8 +9,16 @@ export type PokemonStatKey =
   | 'spDefense'
   | 'speed'
   | 'rank';
+export type MarvelStatKey =
+  | 'power'
+  | 'strength'
+  | 'speed'
+  | 'durability'
+  | 'intelligence'
+  | 'combat'
+  | 'rank';
 
-export type StatKey = Ben10StatKey | PokemonStatKey;
+export type StatKey = Ben10StatKey | PokemonStatKey | MarvelStatKey;
 
 export interface PublicPlayer {
   id: string;

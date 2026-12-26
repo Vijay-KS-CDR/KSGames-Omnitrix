@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
+import { getDeckCards } from '../data/decks';
 import type { DeckType, PublicPlayer } from '../types/game';
 import { OmnitrixCore } from './OmnitrixCore';
 import { PokeballCore } from './PokeballCore';
+import { MarvelCore } from './MarvelCore';
 import { KsCardBack } from './KsCardBack';
 
 interface ShuffleAndDealOverlayProps {
@@ -30,6 +32,8 @@ export const ShuffleAndDealOverlay: React.FC<ShuffleAndDealOverlayProps> = ({
   onComplete,
 }) => {
   const isPoke = deckType === 'pokemon';
+  const isMarvel = deckType === 'marvel';
+  const totalDealCards = Math.floor(getDeckCards(deckType).length / 4) * 4;
   const [phase, setPhase] = useState<ShufflePhase>('gather');
   const [dealtStep, setDealtStep] = useState(0);
   const [seatVectors, setSeatVectors] = useState<Record<string, SeatVector>>({});
@@ -126,10 +130,10 @@ export const ShuffleAndDealOverlay: React.FC<ShuffleAndDealOverlayProps> = ({
     };
   }, [orderedSeats, onComplete]);
 
-  const deckLabel = isPoke ? 'Pokémon' : 'DNA';
+  const deckLabel = isPoke ? 'Pokémon' : isMarvel ? 'Marvel' : 'DNA';
   const phaseLabel =
     phase === 'gather'
-      ? `Gathering 60 ${deckLabel} Cards...`
+      ? `Gathering ${totalDealCards} ${deckLabel} Cards...`
       : phase === 'split'
       ? 'Splitting Deck...'
       : phase === 'riffle1'
@@ -160,14 +164,24 @@ export const ShuffleAndDealOverlay: React.FC<ShuffleAndDealOverlayProps> = ({
           }`}
         >
           <div className="flex items-center gap-3">
-            {isPoke ? <PokeballCore size="sm" active /> : <OmnitrixCore size="sm" active />}
+            {isPoke ? (
+              <PokeballCore size="sm" active />
+            ) : isMarvel ? (
+              <MarvelCore size="sm" active />
+            ) : (
+              <OmnitrixCore size="sm" active />
+            )}
             <div>
               <div
                 className={`text-[10px] font-mono font-bold uppercase tracking-[0.2em] ${
-                  isPoke ? 'text-amber-300' : 'text-[#91FF16]'
+                  isPoke ? 'text-amber-300' : isMarvel ? 'text-[#38BDF8]' : 'text-[#91FF16]'
                 }`}
               >
-                {isPoke ? 'Pokémon Deck Sequence' : 'Omnitrix Deck Sequence'}
+                {isPoke
+                  ? 'Pokémon Deck Sequence'
+                  : isMarvel
+                    ? 'Stark Deck Sequence'
+                    : 'Omnitrix Deck Sequence'}
               </div>
               <h2 className="text-base sm:text-lg font-black text-white uppercase">
                 {phaseLabel}

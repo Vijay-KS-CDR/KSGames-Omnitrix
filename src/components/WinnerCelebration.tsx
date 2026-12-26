@@ -5,6 +5,7 @@ import type { DeckType, PublicPlayer } from '../types/game';
 import { AnimatedCounter } from './AnimatedCounter';
 import { OmnitrixCore } from './OmnitrixCore';
 import { PokeballCore } from './PokeballCore';
+import { MarvelCore } from './MarvelCore';
 
 interface WinnerCelebrationProps {
   players: PublicPlayer[];
@@ -33,7 +34,12 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
   onLeaveLobby,
 }) => {
   const isPoke = deckType === 'pokemon';
-  const particleColors = isPoke ? POKE_PARTICLES : BEN10_PARTICLES;
+  const isMarvel = deckType === 'marvel';
+  const particleColors = isPoke
+    ? POKE_PARTICLES
+    : isMarvel
+      ? ['#38BDF8', '#DC2626', '#FACC15', '#E0F2FE']
+      : BEN10_PARTICLES;
 
   const sortedPlayers = useMemo(
     () => [...players].sort((a, b) => b.cardCount - a.cardCount),
@@ -168,7 +174,13 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
                 animate={{ scale: 1, rotate: 0 }}
                 transition={{ type: 'spring', stiffness: 220, damping: 16 }}
               >
-                {isPoke ? <PokeballCore size="lg" active /> : <OmnitrixCore size="lg" active />}
+                {isPoke ? (
+                  <PokeballCore size="lg" active />
+                ) : isMarvel ? (
+                  <MarvelCore size="lg" active />
+                ) : (
+                  <OmnitrixCore size="lg" active />
+                )}
               </motion.div>
             </div>
 
@@ -191,10 +203,14 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
             >
               {winnerPlayer ? (
                 <>
-                  <span className={isPoke ? 'text-[#FACC15]' : 'text-[#91FF16]'}>
+                  <span
+                    className={
+                      isPoke ? 'text-[#FACC15]' : isMarvel ? 'text-[#38BDF8]' : 'text-[#91FF16]'
+                    }
+                  >
                     {winnerPlayer.name}
                   </span>{' '}
-                  {isPoke ? 'is the Arena Champion!' : 'Controls the Omnitrix!'}
+                  {isPoke || isMarvel ? 'is the Arena Champion!' : 'Controls the Omnitrix!'}
                 </>
               ) : (
                 'Battle Finished'
