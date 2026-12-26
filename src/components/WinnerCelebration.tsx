@@ -1,14 +1,16 @@
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Crown, Sparkles, Trophy } from 'lucide-react';
-import type { PublicPlayer } from '../types/game';
+import type { DeckType, PublicPlayer } from '../types/game';
 import { AnimatedCounter } from './AnimatedCounter';
 import { OmnitrixCore } from './OmnitrixCore';
+import { PokeballCore } from './PokeballCore';
 
 interface WinnerCelebrationProps {
   players: PublicPlayer[];
   winnerId: string | null;
   myPlayerId: string;
+  deckType: DeckType;
   lobbyWaitSecondsLeft: number;
   hasLobbyTimer: boolean;
   actionBusy: boolean;
@@ -16,18 +18,23 @@ interface WinnerCelebrationProps {
   onLeaveLobby: () => void;
 }
 
-const PARTICLE_COLORS = ['#91FF16', '#3BFF00', '#E5C454', '#ffffff', '#86efac'];
+const BEN10_PARTICLES = ['#91FF16', '#3BFF00', '#E5C454', '#ffffff', '#86efac'];
+const POKE_PARTICLES = ['#FACC15', '#EF4444', '#F8FAFC', '#38BDF8', '#FB923C'];
 
 export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
   players,
   winnerId,
   myPlayerId,
+  deckType,
   lobbyWaitSecondsLeft,
   hasLobbyTimer,
   actionBusy,
   onPlayAgain,
   onLeaveLobby,
 }) => {
+  const isPoke = deckType === 'pokemon';
+  const particleColors = isPoke ? POKE_PARTICLES : BEN10_PARTICLES;
+
   const sortedPlayers = useMemo(
     () => [...players].sort((a, b) => b.cardCount - a.cardCount),
     [players]
@@ -47,11 +54,11 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
           size: 5 + (i % 4) * 2,
           rotate: (i % 2 === 0 ? 1 : -1) * (120 + i * 25),
           delay: (i % 6) * 0.05,
-          color: PARTICLE_COLORS[i % PARTICLE_COLORS.length],
+          color: particleColors[i % particleColors.length],
           isRect: i % 2 === 0,
         };
       }),
-    []
+    [particleColors]
   );
 
   return (
@@ -59,29 +66,44 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
       initial={{ opacity: 0, scale: 0.94, y: 14 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-      className="omni-glow-active relative"
+      className="relative"
     >
-      <div className="omni-chamfer p-[2px] bg-gradient-to-br from-[#91FF16] via-[#E5C454] to-[#3BFF00]">
-        <div className="omni-chamfer relative overflow-hidden bg-[#1D201E] p-6 sm:p-8 text-center space-y-6">
-          {/* Ambient radial champion spotlight */}
+      <div
+        className={`omni-chamfer p-[2px] ${
+          isPoke
+            ? 'bg-gradient-to-br from-[#FACC15] via-[#EF4444] to-[#CBD5E1]'
+            : 'bg-gradient-to-br from-[#91FF16] via-[#E5C454] to-[#3BFF00]'
+        }`}
+      >
+        <div
+          className={`omni-chamfer relative overflow-hidden p-6 sm:p-8 text-center space-y-6 ${
+            isPoke
+              ? 'bg-gradient-to-b from-[#172033] via-[#11192B] to-[#0D1422]'
+              : 'bg-[#1D201E]'
+          }`}
+        >
           <motion.div
             aria-hidden="true"
             initial={{ opacity: 0, scale: 0.6 }}
             animate={{ opacity: [0.3, 0.55, 0.35], scale: [0.95, 1.08, 0.95] }}
             transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
-            className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[420px] h-[260px] rounded-full bg-radial from-[#91FF16]/25 via-[#E5C454]/10 to-transparent blur-2xl"
+            className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[420px] h-[260px] rounded-full blur-2xl"
+            style={{
+              background: isPoke
+                ? 'radial-gradient(circle, rgba(250,204,21,0.22) 0%, rgba(239,68,68,0.12) 45%, transparent 72%)'
+                : 'radial-gradient(circle, rgba(145,255,22,0.24) 0%, rgba(229,196,84,0.1) 45%, transparent 72%)',
+            }}
           />
 
-          {/* Hero Champion Header with Shockwaves & Energy Particles */}
           <div className="relative flex flex-col items-center space-y-3 pt-2">
-            {/* Expanding Shockwave Rings */}
             <div className="relative flex items-center justify-center">
               <motion.div
                 aria-hidden="true"
                 initial={{ scale: 0.4, opacity: 0.9 }}
                 animate={{ scale: 2.8, opacity: 0 }}
                 transition={{ duration: 1.4, repeat: Infinity, repeatDelay: 1.4, ease: 'easeOut' }}
-                className="pointer-events-none absolute w-20 h-20 rounded-full border-2 border-[#91FF16]"
+                className="pointer-events-none absolute w-20 h-20 rounded-full border-2"
+                style={{ borderColor: isPoke ? '#FACC15' : '#91FF16' }}
               />
               <motion.div
                 aria-hidden="true"
@@ -94,10 +116,10 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
                   repeatDelay: 1.4,
                   ease: 'easeOut',
                 }}
-                className="pointer-events-none absolute w-20 h-20 rounded-full border border-[#E5C454]"
+                className="pointer-events-none absolute w-20 h-20 rounded-full border"
+                style={{ borderColor: isPoke ? '#EF4444' : '#E5C454' }}
               />
 
-              {/* Radial Energy Confetti Burst */}
               <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
                 {particles.map((pt) => (
                   <motion.span
@@ -128,7 +150,6 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
                 ))}
               </div>
 
-              {/* Floating Crown above Omnitrix Core */}
               <motion.div
                 initial={{ y: -24, scale: 0.4, opacity: 0, rotate: -18 }}
                 animate={{ y: [-4, -10, -4], scale: 1, opacity: 1, rotate: 0 }}
@@ -139,7 +160,7 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
                 }}
                 className="absolute -top-7 z-20"
               >
-                <Crown className="w-8 h-8 text-[#E5C454] drop-shadow-[0_0_12px_rgba(229,196,84,0.9)]" />
+                <Crown className="w-8 h-8 text-[#FACC15] drop-shadow-[0_0_12px_rgba(250,204,21,0.9)]" />
               </motion.div>
 
               <motion.div
@@ -147,7 +168,7 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
                 animate={{ scale: 1, rotate: 0 }}
                 transition={{ type: 'spring', stiffness: 220, damping: 16 }}
               >
-                <OmnitrixCore size="lg" active />
+                {isPoke ? <PokeballCore size="lg" active /> : <OmnitrixCore size="lg" active />}
               </motion.div>
             </div>
 
@@ -155,7 +176,7 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.18 }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#151816] border border-[#E5C454]/50 text-[11px] font-mono font-bold uppercase tracking-[0.22em] text-[#E5C454]"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/30 border border-amber-400/50 text-[11px] font-mono font-bold uppercase tracking-[0.22em] text-amber-300"
             >
               <Sparkles className="w-3.5 h-3.5" />
               {isMeWinner ? 'Victory Achieved' : 'Match Complete'}
@@ -170,10 +191,10 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
             >
               {winnerPlayer ? (
                 <>
-                  <span className="text-[#91FF16] drop-shadow-[0_0_14px_rgba(145,255,22,0.5)]">
+                  <span className={isPoke ? 'text-[#FACC15]' : 'text-[#91FF16]'}>
                     {winnerPlayer.name}
                   </span>{' '}
-                  Controls the Omnitrix!
+                  {isPoke ? 'is the Arena Champion!' : 'Controls the Omnitrix!'}
                 </>
               ) : (
                 'Battle Finished'
@@ -181,7 +202,6 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
             </motion.h2>
           </div>
 
-          {/* Staggered Standings Cards */}
           <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-left">
             {sortedPlayers.map((p, rankIdx) => {
               const isChampion = p.id === winnerId;
@@ -198,19 +218,27 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
                   }}
                   className={`omni-chamfer-sm p-[1.5px] ${
                     isChampion
-                      ? 'bg-gradient-to-br from-[#E5C454] via-[#91FF16] to-[#3BFF00] shadow-[0_0_22px_rgba(145,255,22,0.3)]'
-                      : 'bg-[#4A4E4C]'
+                      ? isPoke
+                        ? 'bg-gradient-to-br from-[#FACC15] via-[#EF4444] to-[#FACC15]'
+                        : 'bg-gradient-to-br from-[#E5C454] via-[#91FF16] to-[#3BFF00]'
+                      : 'bg-slate-600'
                   }`}
                 >
                   <div
                     className={`omni-chamfer-sm p-3.5 h-full ${
-                      isChampion ? 'bg-[#252C23]' : 'bg-[#171918]'
+                      isChampion
+                        ? isPoke
+                          ? 'bg-[#212B42]'
+                          : 'bg-[#252C23]'
+                        : isPoke
+                        ? 'bg-[#0D1422]'
+                        : 'bg-[#171918]'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[10px] font-mono font-bold text-[#AAAAAA] mb-1">
+                    <div className="flex items-center justify-between text-[10px] font-mono font-bold text-slate-400 mb-1">
                       <span>RANK #{rankIdx + 1}</span>
                       {isChampion && (
-                        <span className="inline-flex items-center gap-1 text-[#E5C454]">
+                        <span className="inline-flex items-center gap-1 text-[#FACC15]">
                           <Trophy className="w-3 h-3" /> CHAMPION
                         </span>
                       )}
@@ -218,9 +246,13 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
                     <div className="text-sm font-black text-white truncate">
                       {p.name} {p.id === myPlayerId ? '(You)' : ''}
                     </div>
-                    <div className="font-mono text-xl font-black text-[#91FF16] mt-1">
+                    <div
+                      className={`font-mono text-xl font-black mt-1 ${
+                        isPoke ? 'text-[#FACC15]' : 'text-[#91FF16]'
+                      }`}
+                    >
                       <AnimatedCounter value={p.cardCount} durationMs={650} />{' '}
-                      <span className="text-xs text-[#AAAAAA] font-semibold">cards</span>
+                      <span className="text-xs text-slate-400 font-semibold">cards</span>
                     </div>
                   </div>
                 </motion.div>
@@ -235,7 +267,7 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
             className="relative z-10 flex flex-col items-center gap-3 pt-1"
           >
             {hasLobbyTimer && (
-              <p className="font-mono text-xs font-bold text-[#AAAAAA]">
+              <p className="font-mono text-xs font-bold text-slate-400">
                 Returning to lobby in {lobbyWaitSecondsLeft}s...
               </p>
             )}
@@ -245,7 +277,11 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
                 whileTap={{ scale: 0.98 }}
                 disabled={actionBusy}
                 onClick={onPlayAgain}
-                className="omni-chamfer-sm px-6 py-3 bg-[#91FF16] hover:bg-[#3BFF00] text-[#141615] text-sm font-black uppercase tracking-wider cursor-pointer transition shadow-[0_0_20px_rgba(145,255,22,0.35)]"
+                className={`omni-chamfer-sm px-6 py-3 text-sm font-black uppercase tracking-wider cursor-pointer transition ${
+                  isPoke
+                    ? 'bg-gradient-to-r from-[#DC2626] via-[#EF4444] to-[#F59E0B] text-white shadow-[0_0_22px_rgba(239,68,68,0.4)]'
+                    : 'bg-[#91FF16] hover:bg-[#3BFF00] text-[#141615] shadow-[0_0_20px_rgba(145,255,22,0.35)]'
+                }`}
               >
                 Play Again
               </motion.button>
@@ -253,7 +289,7 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
                 type="button"
                 disabled={actionBusy}
                 onClick={onLeaveLobby}
-                className="omni-chamfer-sm px-5 py-3 bg-[#2E312F] border border-[#6E6E6E] hover:border-white text-white text-sm font-bold cursor-pointer transition"
+                className="omni-chamfer-sm px-5 py-3 bg-slate-800 border border-slate-500 hover:border-white text-white text-sm font-bold cursor-pointer transition"
               >
                 Leave Room
               </button>

@@ -1,5 +1,16 @@
-export type StatKey = 'power' | 'speed' | 'brain' | 'transformTime' | 'rank';
-export type PowerCardType = 'double' | 'switch' | 'shield';
+export type DeckType = 'ben10' | 'pokemon';
+
+export type Ben10StatKey = 'power' | 'speed' | 'brain' | 'transformTime' | 'rank';
+export type PokemonStatKey =
+  | 'hp'
+  | 'attack'
+  | 'defense'
+  | 'spAttack'
+  | 'spDefense'
+  | 'speed'
+  | 'rank';
+
+export type StatKey = Ben10StatKey | PokemonStatKey;
 
 export interface PublicPlayer {
   id: string;
@@ -7,8 +18,6 @@ export interface PublicPlayer {
   seatOrder: number;
   cardCount: number;
   connected: boolean;
-  powerCardUsed: boolean;
-  powerCardArmed: boolean;
 }
 
 export interface MyPlayerState {
@@ -16,9 +25,6 @@ export interface MyPlayerState {
   name: string;
   seatOrder: number;
   cardCount: number;
-  powerCard: PowerCardType | null;
-  powerCardUsed: boolean;
-  powerCardArmed: boolean;
   hand: number[];
 }
 
@@ -29,7 +35,6 @@ export interface PlayedCardSummary {
   card_name: string;
   base_value: number;
   effective_value: number;
-  power_used: PowerCardType | null;
 }
 
 export interface RoundRecord {
@@ -38,21 +43,25 @@ export interface RoundRecord {
   stat_chosen: StatKey;
   winner_user_id: string | null;
   was_tie: boolean;
-  switch_active: boolean;
   pot_size: number;
   played_cards: PlayedCardSummary[];
 }
 
 export interface RoomSummary {
   roomId: string;
+  deckType: DeckType;
+  hasPassword: boolean;
   status: 'waiting' | 'playing' | 'finished';
   playerCount: number;
   maxPlayers: number;
   hostName: string;
+  autoCloseAt: string | null;
 }
 
 export interface GameState {
   roomId: string;
+  deckType: DeckType;
+  hasPassword: boolean;
   status: 'waiting' | 'playing' | 'finished';
   maxPlayers: number;
   currentTurnPlayerId: string | null;
@@ -62,6 +71,7 @@ export interface GameState {
   startedAt: string | null;
   endsAt: string | null;
   lobbyWaitEndsAt: string | null;
+  autoCloseAt: string | null;
   winnerId: string | null;
   rounds: RoundRecord[];
   players: PublicPlayer[];
