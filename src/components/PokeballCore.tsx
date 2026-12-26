@@ -78,9 +78,10 @@ export const PokeballCore: FC<PokeballCoreProps> = ({
           cx="32"
           cy="32"
           r="5.5"
-          fill={active ? '#F8FAFC' : '#CBD5E1'}
-          stroke="#475569"
-          strokeWidth="1.2"
+          fill={active ? '#FEF08A' : '#CBD5E1'}
+          stroke={active ? '#EF4444' : '#475569'}
+          strokeWidth="1.4"
+          className={active ? 'animate-pulse' : ''}
         />
       </svg>
     </div>

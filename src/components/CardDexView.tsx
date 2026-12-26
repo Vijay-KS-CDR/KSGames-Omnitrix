@@ -82,7 +82,7 @@ export const CardDexView: React.FC<CardDexViewProps> = ({
                   className={`px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider cursor-pointer transition ${
                     active
                       ? item.id === 'pokemon'
-                        ? 'bg-gradient-to-r from-[#DC2626] to-[#F59E0B] text-white'
+                        ? 'bg-[#EF4444] text-white shadow-[0_0_12px_rgba(239,68,68,0.4)]'
                         : item.id === 'ben10'
                         ? 'bg-[#91FF16] text-[#141615]'
                         : 'bg-slate-100 text-slate-950'

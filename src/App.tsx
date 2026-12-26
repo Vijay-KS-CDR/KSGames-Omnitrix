@@ -254,7 +254,7 @@ export function App() {
         {/* Dynamic Themed Header */}
         <header
           className={`sticky top-0 z-20 relative border-b overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.75)] ${isPoke
-            ? 'bg-gradient-to-r from-[#5C1116] via-[#8F1D21] to-[#1A253A] border-slate-400/50'
+            ? 'bg-[#0B111E]/95 border-[#263248]'
             : isBen10
               ? 'bg-[#191B1A]/95 border-[#373737]'
               : 'bg-[#0C0B09]/95 border-[#D4AF37]/30'
@@ -264,7 +264,7 @@ export function App() {
           <div
             aria-hidden="true"
             className={`pointer-events-none absolute bottom-0 left-0 w-1/3 h-[2px] animate-header-sweep bg-gradient-to-r from-transparent to-transparent ${isPoke
-              ? 'via-[#FACC15]'
+              ? 'via-[#EF4444]'
               : isBen10
                 ? 'via-[#91FF16]'
                 : 'via-[#D4AF37]/80'
@@ -284,9 +284,12 @@ export function App() {
               <div>
                 <h1 className="font-black text-xl sm:text-2xl tracking-tight leading-none">
                   {isPoke ? (
-                    <span className="bg-gradient-to-b from-[#FEF08A] via-[#FACC15] to-[#D97706] bg-clip-text text-transparent drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]">
-                      KSGAMES
-                    </span>
+                    <>
+                      <span className="text-white">KS</span>
+                      <span className="text-[#EF4444] drop-shadow-[0_0_12px_rgba(239,68,68,0.45)]">
+                        GAMES
+                      </span>
+                    </>
                   ) : isBen10 ? (
                     <>
                       <span className="text-white">KS</span>
@@ -299,7 +302,7 @@ export function App() {
                     </>
                   )}
                 </h1>
-                <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] text-slate-200/85">
+                <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.22em] text-slate-400">
                   {isPoke
                     ? 'Pokémon Card Battle'
                     : isBen10
@@ -312,14 +315,14 @@ export function App() {
             <nav className="omni-glow-subtle">
               <div
                 className={`omni-chamfer-sm p-[1.5px] ${isPoke
-                  ? 'bg-gradient-to-r from-slate-200/80 via-slate-400/70 to-slate-200/80'
+                  ? 'bg-[#334155]/90'
                   : isBen10
                     ? 'bg-[#6E6E6E]/70'
                     : 'bg-[#D4AF37]/45'
                   }`}
               >
                 <div
-                  className={`omni-chamfer-sm flex items-center gap-1 p-1 ${isPoke ? 'bg-[#101828]/95' : isBen10 ? 'bg-[#16191F]' : 'bg-[#0A0907]'
+                  className={`omni-chamfer-sm flex items-center gap-1 p-1 ${isPoke ? 'bg-[#0F172A]' : isBen10 ? 'bg-[#16191F]' : 'bg-[#0A0907]'
                     }`}
                 >
                   <button
@@ -327,7 +330,7 @@ export function App() {
                     onClick={() => setTab('play')}
                     className={`omni-chamfer-sm inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all duration-150 ${tab === 'play'
                       ? isPoke
-                        ? 'bg-gradient-to-r from-[#EA580C] via-[#F59E0B] to-[#FACC15] text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
+                        ? 'bg-[#EF4444] text-white shadow-[0_0_16px_rgba(239,68,68,0.45)]'
                         : isBen10
                           ? 'bg-[#91FF16] text-[#141615] shadow-[0_0_16px_rgba(145,255,22,0.45)]'
                           : 'bg-gradient-to-r from-[#F0D175] to-[#C29422] text-[#0B0A08]'
@@ -342,7 +345,7 @@ export function App() {
                     onClick={() => setTab('cards')}
                     className={`omni-chamfer-sm inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all duration-150 ${tab === 'cards'
                       ? isPoke
-                        ? 'bg-gradient-to-r from-[#EA580C] via-[#F59E0B] to-[#FACC15] text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
+                        ? 'bg-[#EF4444] text-white shadow-[0_0_16px_rgba(239,68,68,0.45)]'
                         : isBen10
                           ? 'bg-[#91FF16] text-[#141615] shadow-[0_0_16px_rgba(145,255,22,0.45)]'
                           : 'bg-gradient-to-r from-[#F0D175] to-[#C29422] text-[#0B0A08]'
