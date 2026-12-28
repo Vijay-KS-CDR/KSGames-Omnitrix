@@ -28,6 +28,7 @@ interface JoinViewProps {
   onJoin: (name: string, roomId: string, password: string) => Promise<void>;
   error: string | null;
   busy: boolean;
+  defaultName?: string;
 }
 
 type LobbyTab = 'create' | 'join';
@@ -38,9 +39,10 @@ export const JoinView: React.FC<JoinViewProps> = ({
   onJoin,
   error,
   busy,
+  defaultName = '',
 }) => {
   const [mode, setMode] = useState<LobbyTab>('create');
-  const [name, setName] = useState('');
+  const [name, setName] = useState(defaultName);
   const [deckType, setDeckType] = useState<DeckType>(DECK_REGISTRY[0].id);
   const [isPrivate, setIsPrivate] = useState(false);
   const [createPassword, setCreatePassword] = useState('');
@@ -54,7 +56,7 @@ export const JoinView: React.FC<JoinViewProps> = ({
 
   const trimmedName = name.trim();
   const trimmedRoomId = roomId.trim().toUpperCase();
-  const maxRoomsReached = rooms.length >= 3;
+  const maxRoomsReached = rooms.length >= 5;
   const selectedDeck = getDeckMeta(deckType);
   const cardsPerPlayer = Math.floor(selectedDeck.cardCount / 4);
   const deckRailRef = useRef<HTMLDivElement | null>(null);
@@ -396,7 +398,7 @@ export const JoinView: React.FC<JoinViewProps> = ({
                   >
                     <Swords className="w-4 h-4" />
                     {maxRoomsReached
-                      ? '3 / 3 Rooms Active'
+                      ? '5 / 5 Rooms Active'
                       : `Launch ${selectedDeck.name} Room`}
                   </motion.button>
                 </motion.form>
@@ -581,7 +583,7 @@ export const JoinView: React.FC<JoinViewProps> = ({
                   </span>
                 </div>
                 <span className="font-mono text-xs font-black px-2 py-0.5 rounded bg-[#070605] border border-[#D4AF37]/40 text-[#E5C158]">
-                  {rooms.length} / 3
+                  {rooms.length} / 5
                 </span>
               </div>
 

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { Swords, Layers } from 'lucide-react';
+import { Swords, Layers, ArrowLeft, LogOut, Gift } from 'lucide-react';
 import { socket } from './lib/socket';
 import { ALIEN_CARDS } from './data/aliens';
 import { POKEMON_CARDS } from './data/pokemon';
@@ -14,15 +14,50 @@ import { BrandEmblem } from './components/BrandEmblem';
 import { JoinView } from './components/JoinView';
 import { GameRoomView } from './components/GameRoomView';
 import { CardDexView } from './components/CardDexView';
+import { AuthView, type AuthUser } from './components/AuthView';
+import { GameSelectView } from './components/GameSelectView';
+import { ProfileView } from './components/ProfileView';
+import { RewardsView } from './components/RewardsView';
+import { AvatarBadge } from './components/AvatarBadge';
+import { TROPHIES_PER_WIN } from './data/avatars';
 
 type Tab = 'play' | 'cards';
+type AppPage = 'games' | 'kscards' | 'profile' | 'rewards';
 
 const STORAGE_KEY = 'ksgames_player_id';
+const AUTH_STORAGE_KEY = 'ksgames_auth_user';
+
+function loadStoredUser(): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AuthUser>;
+    if (typeof parsed?.name === 'string' && typeof parsed?.email === 'string') {
+      return {
+        name: parsed.name,
+        email: parsed.email,
+        trophies: typeof parsed.trophies === 'number' ? parsed.trophies : 0,
+        wins: typeof parsed.wins === 'number' ? parsed.wins : 0,
+        matchesPlayed: typeof parsed.matchesPlayed === 'number' ? parsed.matchesPlayed : 0,
+        avatarId: typeof parsed.avatarId === 'string' ? parsed.avatarId : 'grandpa_max',
+        password: typeof parsed.password === 'string' ? parsed.password : undefined,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export function App() {
+  const [authUser, setAuthUser] = useState<AuthUser | null>(() => loadStoredUser());
+  const [appPage, setAppPage] = useState<AppPage>(() =>
+    loadStoredUser() && localStorage.getItem(STORAGE_KEY) ? 'kscards' : 'games'
+  );
   const [playerId, setPlayerId] = useState<string | null>(() =>
     localStorage.getItem(STORAGE_KEY)
   );
+  const awardedMatchesRef = useRef<Set<string>>(new Set());
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [tab, setTab] = useState<Tab>('play');
@@ -137,7 +172,7 @@ export function App() {
     setBusy(true);
     socket.timeout(15000).emit(
       'create_room',
-      { name, deckType, password },
+      { name, deckType, password, avatarId: authUser?.avatarId ?? 'grandpa_max' },
       (
         err: Error | null,
         res?: { ok: boolean; playerId?: string; roomId?: string; error?: string }
@@ -171,7 +206,7 @@ export function App() {
     setBusy(true);
     socket.timeout(15000).emit(
       'join_game',
-      { name, roomId, password },
+      { name, roomId, password, avatarId: authUser?.avatarId ?? 'grandpa_max' },
       (err: Error | null, res?: { ok: boolean; playerId?: string; error?: string }) => {
         setBusy(false);
         if (err) {
@@ -233,9 +268,70 @@ export function App() {
     });
   };
 
+  const handleAuthSuccess = (user: AuthUser) => {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+    setAuthUser(user);
+    setAppPage('games');
+  };
+
+  const handleUpdateProfile = useCallback((updates: Partial<AuthUser>) => {
+    setAuthUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...updates };
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!gameState || gameState.status !== 'finished' || !playerId || !authUser) return;
+    const isParticipant = gameState.players.some((p) => p.id === playerId);
+    if (!isParticipant) return;
+
+    const matchKey = `${gameState.roomId}:${gameState.startedAt ?? gameState.roundNumber}`;
+    if (awardedMatchesRef.current.has(matchKey)) return;
+    awardedMatchesRef.current.add(matchKey);
+
+    const isWinner = gameState.winnerId === playerId;
+    const t = setTimeout(() => {
+      setAuthUser((prev) => {
+        if (!prev) return prev;
+        const next: AuthUser = {
+          ...prev,
+          matchesPlayed: prev.matchesPlayed + 1,
+          wins: isWinner ? prev.wins + 1 : prev.wins,
+          trophies: isWinner ? prev.trophies + TROPHIES_PER_WIN : prev.trophies,
+        };
+        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(next));
+        return next;
+      });
+    }, 0);
+    return () => clearTimeout(t);
+  }, [gameState, playerId, authUser]);
+
+  const handleLogout = () => {
+    if (playerId) {
+      socket.emit('leave_lobby', { playerId }, () => {});
+      localStorage.removeItem(STORAGE_KEY);
+      setPlayerId(null);
+      setGameState(null);
+    }
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    setAuthUser(null);
+    setAppPage('games');
+    setTab('play');
+    setError(null);
+  };
+
   const inRoom = Boolean(playerId && gameState);
-  const activeTheme: ArenaTheme =
-    tab === 'cards' ? dexDeck : inRoom ? gameState!.deckType : 'lobby';
+  const inKSCards = Boolean(authUser && appPage === 'kscards');
+  const activeTheme: ArenaTheme = !inKSCards
+    ? 'lobby'
+    : tab === 'cards'
+      ? dexDeck
+      : inRoom
+        ? gameState!.deckType
+        : 'lobby';
   const isPoke = activeTheme === 'pokemon';
   const isBen10 = activeTheme === 'ben10';
   const isMarvel = activeTheme === 'marvel';
@@ -319,74 +415,203 @@ export function App() {
                   )}
                 </h1>
                 <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.22em] text-slate-400">
-                  {isPoke
-                    ? 'Pokémon Card Battle'
-                    : isMarvel
-                      ? 'Marvel Card Battle'
-                      : isBen10
-                        ? 'Omnitrix Card Battle'
-                        : 'Multi-Deck Card Arena'}
+                  {!authUser
+                    ? 'Player Portal'
+                    : appPage === 'profile'
+                      ? 'Player Profile'
+                      : appPage === 'rewards'
+                        ? 'Trophy Rewards'
+                        : !inKSCards
+                          ? 'Game Arcade'
+                          : isPoke
+                            ? 'Pokémon Card Battle'
+                            : isMarvel
+                              ? 'Marvel Card Battle'
+                              : isBen10
+                                ? 'Omnitrix Card Battle'
+                                : 'KSCards · Multi-Deck Arena'}
                 </span>
               </div>
             </div>
 
-            <nav className="omni-glow-subtle">
-              <div
-                className={`omni-chamfer-sm p-[1.5px] ${isPoke || isMarvel
-                  ? 'bg-[#334155]/90'
-                  : isBen10
-                    ? 'bg-[#6E6E6E]/70'
-                    : 'bg-[#D4AF37]/45'
-                  }`}
-              >
-                <div
-                  className={`omni-chamfer-sm flex items-center gap-1 p-1 ${isPoke || isMarvel ? 'bg-[#0F172A]' : isBen10 ? 'bg-[#16191F]' : 'bg-[#0A0907]'
+            {authUser && (
+              <div className="flex items-center gap-2">
+                {inKSCards && (
+                  <>
+                    <nav className="omni-glow-subtle">
+                      <div
+                        className={`omni-chamfer-sm p-[1.5px] ${isPoke || isMarvel
+                          ? 'bg-[#334155]/90'
+                          : isBen10
+                            ? 'bg-[#6E6E6E]/70'
+                            : 'bg-[#D4AF37]/45'
+                          }`}
+                      >
+                        <div
+                          className={`omni-chamfer-sm flex items-center gap-1 p-1 ${isPoke || isMarvel ? 'bg-[#0F172A]' : isBen10 ? 'bg-[#16191F]' : 'bg-[#0A0907]'
+                            }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setTab('play')}
+                            className={`omni-chamfer-sm inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all duration-150 ${tab === 'play'
+                              ? isPoke
+                                ? 'bg-[#EF4444] text-white shadow-[0_0_16px_rgba(239,68,68,0.45)]'
+                                : isMarvel
+                                  ? 'bg-[#38BDF8] text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
+                                  : isBen10
+                                    ? 'bg-[#91FF16] text-[#141615] shadow-[0_0_16px_rgba(145,255,22,0.45)]'
+                                    : 'bg-gradient-to-r from-[#F0D175] to-[#C29422] text-[#0B0A08]'
+                              : 'text-[#B5AF9E] hover:text-[#FAF6E9]'
+                              }`}
+                          >
+                            <Swords className="w-3.5 h-3.5" />
+                            <span className="hidden md:inline">Battle Arena</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTab('cards')}
+                            className={`omni-chamfer-sm inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all duration-150 ${tab === 'cards'
+                              ? isPoke
+                                ? 'bg-[#EF4444] text-white shadow-[0_0_16px_rgba(239,68,68,0.45)]'
+                                : isMarvel
+                                  ? 'bg-[#38BDF8] text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
+                                  : isBen10
+                                    ? 'bg-[#91FF16] text-[#141615] shadow-[0_0_16px_rgba(145,255,22,0.45)]'
+                                    : 'bg-gradient-to-r from-[#F0D175] to-[#C29422] text-[#0B0A08]'
+                              : 'text-[#B5AF9E] hover:text-[#FAF6E9]'
+                              }`}
+                          >
+                            <Layers className="w-3.5 h-3.5" />
+                            <span className="hidden md:inline">
+                              {isPoke ? '60 Pokémon Cards' : isMarvel ? '64 Hero Cards' : isBen10 ? '60 DNA Cards' : 'Card Decks'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    </nav>
+                  </>
+                )}
+
+                {!inRoom && appPage !== 'games' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppPage('games');
+                      setTab('play');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg border border-[#D4AF37]/30 bg-[#0A0907]/90 text-xs font-bold uppercase tracking-wider text-[#E5DEC9] hover:border-[#D4AF37] hover:text-white cursor-pointer transition"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <span className="hidden sm:inline">Games</span>
+                  </button>
+                )}
+
+                {!inRoom && (
+                  <button
+                    type="button"
+                    onClick={() => setAppPage('rewards')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg border text-xs font-bold uppercase tracking-wider cursor-pointer transition ${
+                      appPage === 'rewards'
+                        ? 'border-[#D4AF37] bg-[#1F1A0E] text-[#F2D16B]'
+                        : 'border-[#D4AF37]/30 bg-[#0A0907]/90 text-[#E5DEC9] hover:border-[#D4AF37]'
                     }`}
-                >
+                  >
+                    <Gift className="w-3.5 h-3.5 text-[#FACC15]" />
+                    <span className="hidden sm:inline">Rewards</span>
+                  </button>
+                )}
+
+                {!inRoom && (
                   <button
                     type="button"
-                    onClick={() => setTab('play')}
-                    className={`omni-chamfer-sm inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all duration-150 ${tab === 'play'
-                      ? isPoke
-                        ? 'bg-[#EF4444] text-white shadow-[0_0_16px_rgba(239,68,68,0.45)]'
-                        : isMarvel
-                          ? 'bg-[#38BDF8] text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
-                          : isBen10
-                            ? 'bg-[#91FF16] text-[#141615] shadow-[0_0_16px_rgba(145,255,22,0.45)]'
-                            : 'bg-gradient-to-r from-[#F0D175] to-[#C29422] text-[#0B0A08]'
-                      : 'text-[#B5AF9E] hover:text-[#FAF6E9]'
-                      }`}
+                    onClick={() => setAppPage('profile')}
+                    title={`${authUser.name} · Profile`}
+                    className={`rounded-full p-0.5 transition cursor-pointer ${
+                      appPage === 'profile'
+                        ? 'ring-2 ring-[#FACC15] shadow-[0_0_16px_rgba(250,204,21,0.45)]'
+                        : 'hover:scale-105'
+                    }`}
                   >
-                    <Swords className="w-3.5 h-3.5" />
-                    Battle Arena
+                    <AvatarBadge avatarId={authUser.avatarId} size="md" />
                   </button>
+                )}
+
+                {!inRoom && (
                   <button
                     type="button"
-                    onClick={() => setTab('cards')}
-                    className={`omni-chamfer-sm inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-black uppercase tracking-wider cursor-pointer transition-all duration-150 ${tab === 'cards'
-                      ? isPoke
-                        ? 'bg-[#EF4444] text-white shadow-[0_0_16px_rgba(239,68,68,0.45)]'
-                        : isMarvel
-                          ? 'bg-[#38BDF8] text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
-                          : isBen10
-                            ? 'bg-[#91FF16] text-[#141615] shadow-[0_0_16px_rgba(145,255,22,0.45)]'
-                            : 'bg-gradient-to-r from-[#F0D175] to-[#C29422] text-[#0B0A08]'
-                      : 'text-[#B5AF9E] hover:text-[#FAF6E9]'
-                      }`}
+                    onClick={handleLogout}
+                    title="Sign Out"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-700/80 bg-[#0A0907]/90 text-xs font-bold uppercase tracking-wider text-slate-300 hover:border-red-500/60 hover:text-red-300 cursor-pointer transition"
                   >
-                    <Layers className="w-3.5 h-3.5" />
-                    {isPoke ? '60 Pokémon Cards' : isMarvel ? '64 Hero Cards' : isBen10 ? '60 DNA Cards' : 'Card Decks'}
+                    <LogOut className="w-3.5 h-3.5" />
                   </button>
-                </div>
+                )}
               </div>
-            </nav>
+            )}
           </div>
         </header>
 
         {/* Main Content */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5">
           <AnimatePresence mode="wait">
-            {tab === 'cards' ? (
+            {!authUser ? (
+              <motion.div
+                key="auth-page"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: 'easeInOut' }}
+              >
+                <AuthView onAuthSuccess={handleAuthSuccess} />
+              </motion.div>
+            ) : appPage === 'profile' ? (
+              <motion.div
+                key="profile-page"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: 'easeInOut' }}
+              >
+                <ProfileView
+                  user={authUser}
+                  onUpdateProfile={handleUpdateProfile}
+                  onOpenRewards={() => setAppPage('rewards')}
+                />
+              </motion.div>
+            ) : appPage === 'rewards' ? (
+              <motion.div
+                key="rewards-page"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: 'easeInOut' }}
+              >
+                <RewardsView
+                  user={authUser}
+                  onEquipAvatar={(avatarId) => handleUpdateProfile({ avatarId })}
+                />
+              </motion.div>
+            ) : !inKSCards ? (
+              <motion.div
+                key="game-select-page"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: 'easeInOut' }}
+              >
+                <GameSelectView
+                  userName={authUser.name}
+                  avatarId={authUser.avatarId}
+                  trophies={authUser.trophies}
+                  activeRoomsCount={rooms.length}
+                  onSelectGame={(gameId) => {
+                    setAppPage(gameId);
+                    setTab('play');
+                  }}
+                />
+              </motion.div>
+            ) : tab === 'cards' ? (
               <motion.div
                 key="cards-tab"
                 initial={{ opacity: 0, y: 8 }}
@@ -429,6 +654,7 @@ export function App() {
                   onJoin={handleJoin}
                   error={error}
                   busy={busy}
+                  defaultName={authUser.name}
                 />
               </motion.div>
             )}

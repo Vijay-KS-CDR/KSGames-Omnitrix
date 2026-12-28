@@ -6,6 +6,7 @@ import { AnimatedCounter } from './AnimatedCounter';
 import { OmnitrixCore } from './OmnitrixCore';
 import { PokeballCore } from './PokeballCore';
 import { MarvelCore } from './MarvelCore';
+import { TROPHIES_PER_WIN } from '../data/avatars';
 
 interface WinnerCelebrationProps {
   players: PublicPlayer[];
@@ -216,6 +217,18 @@ export const WinnerCelebration: React.FC<WinnerCelebrationProps> = ({
                 'Battle Finished'
               )}
             </motion.h2>
+
+            {isMeWinner && (
+              <motion.div
+                initial={{ opacity: 0, y: 10, scale: 0.85 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 18, delay: 0.35 }}
+                className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gradient-to-r from-[#FACC15]/20 via-[#D4AF37]/25 to-[#FACC15]/20 border border-[#FACC15]/60 text-xs font-mono font-black uppercase tracking-wider text-[#FDE68A] shadow-[0_0_20px_rgba(250,204,21,0.3)]"
+              >
+                <Trophy className="w-4 h-4 text-[#FACC15]" />
+                +{TROPHIES_PER_WIN} Trophies Added!
+              </motion.div>
+            )}
           </div>
 
           <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-left">

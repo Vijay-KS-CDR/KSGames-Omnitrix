@@ -23,6 +23,7 @@ export type StatKey = Ben10StatKey | PokemonStatKey | MarvelStatKey;
 export interface PublicPlayer {
   id: string;
   name: string;
+  avatarId?: string;
   seatOrder: number;
   cardCount: number;
   connected: boolean;
@@ -31,6 +32,7 @@ export interface PublicPlayer {
 export interface MyPlayerState {
   id: string;
   name: string;
+  avatarId?: string;
   seatOrder: number;
   cardCount: number;
   hand: number[];

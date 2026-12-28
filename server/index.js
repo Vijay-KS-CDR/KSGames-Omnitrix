@@ -15,7 +15,7 @@ const __dirname = path.dirname(__filename);
 const distDir = path.resolve(__dirname, '../dist');
 
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_ROOMS = 3;
+const MAX_ROOMS = 5;
 const MAX_PLAYERS = 4;
 const GAME_DURATION_MS = 15 * 60 * 1000;
 const TURN_DURATION_MS = 30 * 1000;
@@ -367,6 +367,7 @@ function buildPublicPlayers(room) {
   return room.players.map((p) => ({
     id: p.id,
     name: p.name,
+    avatarId: p.avatarId || 'grandpa_max',
     seatOrder: p.seatOrder,
     cardCount: p.hand.length,
     connected: p.connected,
@@ -395,6 +396,7 @@ function buildStateForPlayer(room, player) {
       ? {
           id: player.id,
           name: player.name,
+          avatarId: player.avatarId || 'grandpa_max',
           seatOrder: player.seatOrder,
           cardCount: player.hand.length,
           hand: player.hand,
@@ -554,12 +556,18 @@ io.on('connection', (socket) => {
       return;
     }
 
+    const rawAvatarId =
+      typeof payload?.avatarId === 'string' && payload.avatarId.trim()
+        ? payload.avatarId.trim().slice(0, 32)
+        : 'grandpa_max';
+
     const passwordData = rawPassword ? hashPassword(rawPassword) : null;
     const roomId = generateRoomId();
     const room = createRoomState(roomId, rawDeckType, passwordData);
     const player = {
       id: crypto.randomUUID(),
       name: rawName,
+      avatarId: rawAvatarId,
       seatOrder: 0,
       socketId: socket.id,
       connected: true,
@@ -646,9 +654,15 @@ io.on('connection', (socket) => {
       return;
     }
 
+    const rawAvatarId =
+      typeof payload?.avatarId === 'string' && payload.avatarId.trim()
+        ? payload.avatarId.trim().slice(0, 32)
+        : 'grandpa_max';
+
     const player = {
       id: crypto.randomUUID(),
       name: rawName,
+      avatarId: rawAvatarId,
       seatOrder: room.players.length,
       socketId: socket.id,
       connected: true,

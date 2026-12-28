@@ -41,6 +41,7 @@ import { MarvelCore } from './MarvelCore';
 import { RoundClashOverlay, type ClashSnapshot } from './RoundClashOverlay';
 import { ShuffleAndDealOverlay } from './ShuffleAndDealOverlay';
 import { WinnerCelebration } from './WinnerCelebration';
+import { AvatarBadge } from './AvatarBadge';
 
 interface GameRoomViewProps {
   gameState: GameState;
@@ -62,10 +63,15 @@ const BEN10_SEAT_RING = [
 
 const POKE_BALL_COLORS = ['#EF4444', '#38BDF8', '#A855F7', '#F59E0B'];
 
-const PlayerAvatar: React.FC<{ seatOrder: number; isPoke: boolean }> = ({
+const PlayerAvatar: React.FC<{ seatOrder: number; isPoke: boolean; avatarId?: string }> = ({
   seatOrder,
   isPoke,
+  avatarId,
 }) => {
+  if (avatarId) {
+    return <AvatarBadge avatarId={avatarId} size="md" />;
+  }
+
   if (isPoke) {
     const topColor = POKE_BALL_COLORS[seatOrder % POKE_BALL_COLORS.length];
     return (
@@ -587,7 +593,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                           }`}
                         >
                           <div className="flex items-center gap-3">
-                            <PlayerAvatar seatOrder={idx} isPoke={isPoke} />
+                            <PlayerAvatar seatOrder={idx} isPoke={isPoke} avatarId={p?.avatarId} />
                             {p ? (
                               <div>
                                 <div className="text-sm font-black text-white">
@@ -728,7 +734,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <PlayerAvatar seatOrder={p.seatOrder} isPoke={isPoke} />
+                        <PlayerAvatar seatOrder={p.seatOrder} isPoke={isPoke} avatarId={p.avatarId} />
                         <div className="min-w-0">
                           <div className="text-xs font-black text-white truncate">
                             {p.seatOrder + 1}. {p.name}{' '}
@@ -1078,7 +1084,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                             >
                               #{rankIdx + 1}
                             </span>
-                            <PlayerAvatar seatOrder={pl.seatOrder} isPoke={isPoke} />
+                            <PlayerAvatar seatOrder={pl.seatOrder} isPoke={isPoke} avatarId={pl.avatarId} />
                             <div className="flex-1 min-w-0 space-y-1">
                               <div className="flex items-center justify-between gap-2 text-xs">
                                 <span className="font-black text-white truncate">
