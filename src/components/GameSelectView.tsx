@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Gamepad2, Layers, Play, Sparkles, Users, Swords, Trophy } from 'lucide-react';
+import { Gamepad2, Layers, Play, Sparkles, Users, Swords, Trophy, Flag, Gauge, Zap } from 'lucide-react';
 import { AvatarBadge } from './AvatarBadge';
 import { OmnitrixCore } from './OmnitrixCore';
 import { PokeballCore } from './PokeballCore';
@@ -11,7 +11,8 @@ interface GameSelectViewProps {
   avatarId: string;
   trophies: number;
   activeRoomsCount: number;
-  onSelectGame: (gameId: 'kscards') => void;
+  activeRaceRoomsCount: number;
+  onSelectGame: (gameId: 'kscards' | 'ksrace') => void;
 }
 
 export const GameSelectView: React.FC<GameSelectViewProps> = ({
@@ -19,6 +20,7 @@ export const GameSelectView: React.FC<GameSelectViewProps> = ({
   avatarId,
   trophies,
   activeRoomsCount,
+  activeRaceRoomsCount,
   onSelectGame,
 }) => {
   return (
@@ -54,7 +56,7 @@ export const GameSelectView: React.FC<GameSelectViewProps> = ({
 
         <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#12100C] border border-[#D4AF37]/30 text-[11px] font-mono font-bold uppercase text-[#E5DEC9] self-start sm:self-auto">
           <Gamepad2 className="w-4 h-4 text-[#D4AF37]" />
-          1 Game Available
+          2 Games Available
         </div>
       </motion.div>
 
@@ -132,6 +134,84 @@ export const GameSelectView: React.FC<GameSelectViewProps> = ({
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               Play KSCards
+            </motion.button>
+          </div>
+        </motion.div>
+
+        {/* KSRace 3D Game Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, delay: 0.04, ease: 'easeOut' }}
+          whileHover={{ y: -4 }}
+          className="omni-chamfer p-[1.5px] bg-gradient-to-br from-[#38BDF8]/80 via-[#D4AF37]/55 to-[#06B6D4]/65 shadow-[0_20px_50px_rgba(0,0,0,0.75)]"
+        >
+          <div className="omni-chamfer h-full bg-gradient-to-b from-[#0E1624] via-[#0B101A] to-[#080A10] p-5 flex flex-col justify-between gap-5">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+                  Live · {activeRaceRoomsCount} / 5 Rooms
+                </span>
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400">
+                  3D Racing
+                </span>
+              </div>
+
+              <div className="relative rounded-xl bg-[#060911] border border-cyan-400/25 p-5 flex items-center justify-center gap-4 overflow-hidden">
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 opacity-35"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 50%, rgba(56,189,248,0.28), transparent 70%)',
+                  }}
+                />
+                <div className="relative w-12 h-12 rounded-xl bg-[#0E182A] border border-amber-400/40 flex items-center justify-center text-amber-400">
+                  <Flag className="w-6 h-6" />
+                </div>
+                <div className="relative w-12 h-12 rounded-xl bg-[#0E182A] border border-cyan-400/50 flex items-center justify-center text-cyan-300">
+                  <Gauge className="w-6 h-6" />
+                </div>
+                <div className="relative w-12 h-12 rounded-xl bg-[#0E182A] border border-purple-400/40 flex items-center justify-center text-purple-300">
+                  <Zap className="w-6 h-6" />
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-xl font-black tracking-tight text-[#FAF6E9] uppercase">
+                  KSRace
+                </h3>
+                <p className="text-xs text-[#A39E8E] mt-1 leading-relaxed">
+                  Real-time 3D neon circuit racing with 4 hypercars, nitro boosts, boost pads, and 2 circuits.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#070B14] border border-slate-800 text-[10px] font-mono font-bold uppercase text-[#E5DEC9]">
+                  <Users className="w-3 h-3 text-cyan-400" />
+                  2–4 Players
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#070B14] border border-slate-800 text-[10px] font-mono font-bold uppercase text-[#E5DEC9]">
+                  <Flag className="w-3 h-3 text-cyan-400" />
+                  2 Circuits
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#070B14] border border-slate-800 text-[10px] font-mono font-bold uppercase text-[#E5DEC9]">
+                  <Zap className="w-3 h-3 text-amber-400" />
+                  3D Nitro
+                </span>
+              </div>
+            </div>
+
+            <motion.button
+              type="button"
+              onClick={() => onSelectGame('ksrace')}
+              whileHover={{ scale: 1.01 }}
+              whileTap={{ scale: 0.98 }}
+              className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-400 via-[#38BDF8] to-amber-400 hover:brightness-105 text-[#060911] font-black text-xs uppercase tracking-[0.16em] transition-all cursor-pointer shadow-[0_6px_24px_rgba(56,189,248,0.28)]"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              Play KSRace
             </motion.button>
           </div>
         </motion.div>

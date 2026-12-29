@@ -18,11 +18,12 @@ import { AuthView, type AuthUser } from './components/AuthView';
 import { GameSelectView } from './components/GameSelectView';
 import { ProfileView } from './components/ProfileView';
 import { RewardsView } from './components/RewardsView';
+import { CarRaceGame, type RaceRoomSummary } from './components/CarRaceGame';
 import { AvatarBadge } from './components/AvatarBadge';
 import { TROPHIES_PER_WIN } from './data/avatars';
 
 type Tab = 'play' | 'cards';
-type AppPage = 'games' | 'kscards' | 'profile' | 'rewards';
+type AppPage = 'games' | 'kscards' | 'ksrace' | 'profile' | 'rewards';
 
 const STORAGE_KEY = 'ksgames_player_id';
 const AUTH_STORAGE_KEY = 'ksgames_auth_user';
@@ -60,6 +61,7 @@ export function App() {
   const awardedMatchesRef = useRef<Set<string>>(new Set());
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [raceRooms, setRaceRooms] = useState<RaceRoomSummary[]>([]);
   const [tab, setTab] = useState<Tab>('play');
   const [dexDeck, setDexDeck] = useState<DeckType>('pokemon');
   const [busy, setBusy] = useState(false);
@@ -107,6 +109,10 @@ export function App() {
       setRooms(list);
     };
 
+    const onRaceRoomsList = (list: RaceRoomSummary[]) => {
+      setRaceRooms(Array.isArray(list) ? list : []);
+    };
+
     const onRoomClosed = (payload: { roomId?: string; reason?: string }) => {
       localStorage.removeItem(STORAGE_KEY);
       setPlayerId(null);
@@ -141,17 +147,20 @@ export function App() {
 
     socket.on('game_state', onGameState);
     socket.on('rooms_list', onRoomsList);
+    socket.on('race_rooms_list', onRaceRoomsList);
     socket.on('room_closed', onRoomClosed);
     socket.on('connect', onConnect);
     socket.on('connect_error', onConnectError);
 
     if (socket.connected) {
       onConnect();
+      socket.emit('race_rooms_list');
     }
 
     return () => {
       socket.off('game_state', onGameState);
       socket.off('rooms_list', onRoomsList);
+      socket.off('race_rooms_list', onRaceRoomsList);
       socket.off('room_closed', onRoomClosed);
       socket.off('connect', onConnect);
       socket.off('connect_error', onConnectError);
@@ -309,6 +318,20 @@ export function App() {
     return () => clearTimeout(t);
   }, [gameState, playerId, authUser]);
 
+  const handleRaceFinish = useCallback((didWin: boolean) => {
+    setAuthUser((prev) => {
+      if (!prev) return prev;
+      const next: AuthUser = {
+        ...prev,
+        matchesPlayed: prev.matchesPlayed + 1,
+        wins: didWin ? prev.wins + 1 : prev.wins,
+        trophies: didWin ? prev.trophies + TROPHIES_PER_WIN : prev.trophies,
+      };
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   const handleLogout = () => {
     if (playerId) {
       socket.emit('leave_lobby', { playerId }, () => {});
@@ -421,15 +444,17 @@ export function App() {
                       ? 'Player Profile'
                       : appPage === 'rewards'
                         ? 'Trophy Rewards'
-                        : !inKSCards
-                          ? 'Game Arcade'
-                          : isPoke
-                            ? 'Pokémon Card Battle'
-                            : isMarvel
-                              ? 'Marvel Card Battle'
-                              : isBen10
-                                ? 'Omnitrix Card Battle'
-                                : 'KSCards · Multi-Deck Arena'}
+                        : appPage === 'ksrace'
+                          ? 'KSRace · 3D Neon Circuit'
+                          : !inKSCards
+                            ? 'Game Arcade'
+                            : isPoke
+                              ? 'Pokémon Card Battle'
+                              : isMarvel
+                                ? 'Marvel Card Battle'
+                                : isBen10
+                                  ? 'Omnitrix Card Battle'
+                                  : 'KSCards · Multi-Deck Arena'}
                 </span>
               </div>
             </div>
@@ -592,6 +617,22 @@ export function App() {
                   onEquipAvatar={(avatarId) => handleUpdateProfile({ avatarId })}
                 />
               </motion.div>
+            ) : appPage === 'ksrace' ? (
+              <motion.div
+                key="ksrace-page"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: 'easeInOut' }}
+              >
+                <CarRaceGame
+                  socket={socket}
+                  playerName={authUser.name}
+                  avatarId={authUser.avatarId}
+                  onExitToGames={() => setAppPage('games')}
+                  onMatchFinish={handleRaceFinish}
+                />
+              </motion.div>
             ) : !inKSCards ? (
               <motion.div
                 key="game-select-page"
@@ -605,6 +646,7 @@ export function App() {
                   avatarId={authUser.avatarId}
                   trophies={authUser.trophies}
                   activeRoomsCount={rooms.length}
+                  activeRaceRoomsCount={raceRooms.length}
                   onSelectGame={(gameId) => {
                     setAppPage(gameId);
                     setTab('play');

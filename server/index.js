@@ -9,6 +9,7 @@ import { Server } from 'socket.io';
 import { CARDS, CARD_MAP } from './cards.js';
 import { POKEMON_CARDS, POKEMON_CARD_MAP } from './pokemonCards.js';
 import { MARVEL_CARDS, MARVEL_CARD_MAP } from './marvelCards.js';
+import { registerRaceHandlers } from './raceGame.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -819,6 +820,8 @@ io.on('connection', (socket) => {
     }
   });
 });
+
+registerRaceHandlers(io);
 
 function getLanAddresses() {
   const interfaces = os.networkInterfaces();
