@@ -578,7 +578,13 @@ export function App() {
         </header>
 
         {/* Main Content */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5">
+        <main
+          className={`flex-1 w-full mx-auto ${
+            inRoom
+              ? 'max-w-7xl px-2 py-2 sm:px-4 sm:py-4'
+              : 'max-w-7xl px-3 py-4 sm:px-4 sm:py-5'
+          }`}
+        >
           <AnimatePresence mode="wait">
             {!authUser ? (
               <motion.div

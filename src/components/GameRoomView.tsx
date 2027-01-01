@@ -19,6 +19,8 @@ import {
   Copy,
   Check,
   Lock,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { ALIEN_MAP } from '../data/aliens';
 import { POKEMON_MAP } from '../data/pokemon';
@@ -118,9 +120,43 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
   const [copiedRoom, setCopiedRoom] = useState(false);
   const [introDoneForStart, setIntroDoneForStart] = useState<string | null>(null);
   const [showCardsMenu, setShowCardsMenu] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [clashQueue, setClashQueue] = useState<ClashSnapshot[]>([]);
+  const arenaContainerRef = useRef<HTMLDivElement | null>(null);
   const lastQueuedRoundRef = useRef<number>(0);
   const prevTiePotRef = useRef<number>(0);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    if (!isFullscreen) {
+      setIsFullscreen(true);
+      try {
+        if (arenaContainerRef.current?.requestFullscreen && !document.fullscreenElement) {
+          await arenaContainerRef.current.requestFullscreen();
+        }
+      } catch {
+        // Fallback: immersive fixed full-viewport mode remains active
+      }
+    } else {
+      setIsFullscreen(false);
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        }
+      } catch {
+        // Ignore
+      }
+    }
+  }, [isFullscreen]);
 
   const showShuffleAndDeal = Boolean(
     gameState.status === 'playing' &&
@@ -302,7 +338,20 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
   const cardLabel = isPoke ? 'Pokémon Card' : 'DNA Card';
 
   return (
-    <div className="space-y-4">
+    <div
+      ref={arenaContainerRef}
+      className={
+        isFullscreen
+          ? `fixed inset-0 z-50 overflow-y-auto p-2.5 sm:p-5 space-y-3 sm:space-y-4 ${
+              isPoke
+                ? 'bg-[#080E1B]'
+                : isMarvel
+                  ? 'bg-[#070B14]'
+                  : 'bg-[#0D100E]'
+            }`
+          : 'space-y-3 sm:space-y-4'
+      }
+    >
       <AnimatePresence>
         {activeClash && (
           <RoundClashOverlay
@@ -324,13 +373,13 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
           }`}
         >
           <div
-            className={`omni-chamfer px-4 py-2 flex flex-wrap items-center justify-between gap-3 ${
+            className={`omni-chamfer px-2.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-3 ${
               isPoke
                 ? 'bg-gradient-to-r from-[#131C2E] via-[#1B253A] to-[#131C2E]'
                 : 'bg-gradient-to-r from-[#1D201E] via-[#222523] to-[#1A1D1B]'
             }`}
           >
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
                   isPoke
@@ -338,13 +387,15 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                     : 'bg-[#3BFF00] shadow-[0_0_8px_#3BFF00]'
                 }`}
               />
-              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-300">
+              <span className="hidden sm:inline text-[11px] font-mono font-bold uppercase tracking-wider text-slate-300">
                 {roleLabel}
               </span>
-              <span className="text-sm font-black text-white">{me?.name ?? 'Player'}</span>
+              <span className="text-xs sm:text-sm font-black text-white max-w-[110px] sm:max-w-none truncate">
+                {me?.name ?? 'Player'}
+              </span>
               {me && (
                 <span
-                  className={`px-2.5 py-0.5 rounded-full font-mono text-[11px] font-bold border ${
+                  className={`hidden md:inline-block px-2.5 py-0.5 rounded-full font-mono text-[11px] font-bold border ${
                     isPoke
                       ? 'bg-[#0B1222] border-slate-500/70 text-slate-200'
                       : 'bg-[#151816] border-[#91FF16]/40 text-[#91FF16]'
@@ -379,21 +430,34 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
               )}
             </div>
 
-            {gameState.status === 'waiting' && (
-              <button
-                type="button"
-                onClick={onLeaveLobby}
-                className="omni-chamfer-sm inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-800 border border-slate-500 hover:border-white text-xs font-bold text-white cursor-pointer transition"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Leave Room
-              </button>
+            {gameState.status !== 'playing' && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  title={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+                  className="omni-chamfer-sm inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-slate-800/90 border border-slate-500/70 hover:border-white text-xs font-bold text-white cursor-pointer transition"
+                >
+                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  <span className="hidden sm:inline">{isFullscreen ? 'Exit Full' : 'Full Screen'}</span>
+                </button>
+                {gameState.status === 'waiting' && (
+                  <button
+                    type="button"
+                    onClick={onLeaveLobby}
+                    className="omni-chamfer-sm inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-slate-800 border border-slate-500 hover:border-white text-xs font-bold text-white cursor-pointer transition"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Leave Room
+                  </button>
+                )}
+              </div>
             )}
 
             {gameState.status === 'playing' && (
-              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
                 {isPoke && (
-                  <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B1222] border border-slate-600/80 font-mono text-[11px] font-bold text-slate-300">
+                  <div className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B1222] border border-slate-600/80 font-mono text-[11px] font-bold text-slate-300">
                     <span>PRIZE POT</span>
                     <span
                       aria-hidden="true"
@@ -408,12 +472,23 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
 
                 <button
                   type="button"
+                  onClick={toggleFullscreen}
+                  title={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+                  className="omni-chamfer-sm inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-slate-800/90 border border-slate-500/70 hover:border-white text-xs font-bold text-white cursor-pointer transition"
+                >
+                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  <span className="hidden sm:inline">{isFullscreen ? 'Exit Full' : 'Full Screen'}</span>
+                </button>
+
+                <button
+                  type="button"
                   disabled={actionBusy}
                   onClick={onLeaveLobby}
-                  className="omni-chamfer-sm inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#2A1D1F] border border-rose-500/60 hover:bg-rose-500/20 hover:border-rose-400 text-xs font-bold text-rose-200 cursor-pointer transition disabled:opacity-50"
+                  className="omni-chamfer-sm inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#2A1D1F] border border-rose-500/60 hover:bg-rose-500/20 hover:border-rose-400 text-xs font-bold text-rose-200 cursor-pointer transition disabled:opacity-50"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  Leave Room
+                  <span className="hidden xs:inline sm:inline">Leave</span>
+                  <span className="hidden md:inline">Room</span>
                 </button>
                 <button
                   type="button"
@@ -698,7 +773,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
       {gameState.status === 'playing' && !showShuffleAndDeal && (
         <>
           {/* 4 PLAYER PANELS */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
             {players.map((p) => {
               const isTurn = gameState.currentTurnPlayerId === p.id;
               return (
@@ -723,7 +798,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                     }`}
                   >
                     <div
-                      className={`omni-chamfer-sm px-3.5 py-2.5 flex items-center justify-between gap-2 ${
+                      className={`omni-chamfer-sm px-2.5 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between gap-1.5 sm:gap-2 ${
                         isTurn
                           ? isPoke
                             ? 'bg-gradient-to-r from-[#1D2D3B] via-[#1B2838] to-[#162130]'
@@ -733,16 +808,16 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                           : 'bg-gradient-to-r from-[#1E201F] to-[#181A19]'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
                         <PlayerAvatar seatOrder={p.seatOrder} isPoke={isPoke} avatarId={p.avatarId} />
                         <div className="min-w-0">
-                          <div className="text-xs font-black text-white truncate">
+                          <div className="text-[11px] sm:text-xs font-black text-white truncate">
                             {p.seatOrder + 1}. {p.name}{' '}
                             {p.id === playerId && (
                               <span className="text-slate-400 font-semibold">(You)</span>
                             )}
                           </div>
-                          <div className="font-mono text-[11px] font-semibold text-slate-300">
+                          <div className="font-mono text-[10px] sm:text-[11px] font-semibold text-slate-300">
                             <AnimatedCounter value={p.cardCount} /> cards
                           </div>
                         </div>
@@ -750,13 +825,13 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
 
                       {isTurn && (
                         <span
-                          className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded font-black text-[10px] uppercase tracking-wider ${
+                          className={`shrink-0 inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded font-black text-[9px] sm:text-[10px] uppercase tracking-wider ${
                             isPoke
                               ? 'bg-[#D9F99D] text-slate-950'
                               : 'bg-[#91FF16] text-[#141615]'
                           }`}
                         >
-                          {p.id === playerId ? 'YOUR TURN' : 'TURN'}
+                          {p.id === playerId ? 'YOU' : 'TURN'}
                         </span>
                       )}
                     </div>
